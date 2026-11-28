@@ -338,6 +338,10 @@ export const DECOMPOSED_DATABASE: DecomposedCase[] = [
     ...statute,
     temporalStatus: statute.temporalStatus as DecomposedCase['statutes'][number]['temporalStatus']
   })),
+  paragraphs: record.paragraphs.map((paragraph) => ({
+    ...paragraph,
+    category: paragraph.category as DecomposedCase['paragraphs'][number]['category']
+  })),
   sourceVerificationStatus: 'UNVERIFIED_SEED' as const,
   sourceKind: 'DEMO_FIXTURE' as const
 }));

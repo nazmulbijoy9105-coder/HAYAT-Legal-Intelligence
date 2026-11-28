@@ -66,6 +66,38 @@ test.describe('legal-integrity API contract', () => {
     expect(body.resultStatus).toBe('NOT_PRODUCED');
   });
 
+  test('raw text extraction records a hash but never authenticates the document', async ({ request }) => {
+    const source = 'Section 1 — illustrative text\\n\\nSecond paragraph.';
+    const response = await request.post('/api/extract-text', {
+      data: { fileBase64: Buffer.from(source, 'utf8').toString('base64'), fileName: '../unsafe-name.txt', fileType: 'txt' }
+    });
+    expect(response.status()).toBe(200);
+    const body = await response.json();
+    expect(body.resultStatus).toBe('RAW_TEXT_EXTRACTED_NOT_AUTHENTICATED');
+    expect(body.text).toBe(source);
+    expect(body.metadata.fileName).toBe('unsafe-name.txt');
+    expect(body.metadata.sha256).toMatch(/^[a-f0-9]{64}$/);
+    expect(body.metadata.sourceVerificationStatus).toBe('NOT_PERFORMED');
+    expect(body.metadata.extractionStatus).toBe('RAW_TEXT_EXTRACTED_NOT_AUTHENTICATED');
+    expect(body.metadata.warnings.join(' ')).toMatch(/does not prove document authenticity/i);
+  });
+
+  test('raw extraction rejects malformed base64 and mismatched file signatures', async ({ request }) => {
+    const malformed = await request.post('/api/extract-text', { data: { fileBase64: '%%%not-base64%%%', fileType: 'txt' } });
+    const mismatchedPdf = await request.post('/api/extract-text', {
+      data: { fileBase64: Buffer.from('not a PDF').toString('base64'), fileType: 'pdf' }
+    });
+    const unsupported = await request.post('/api/extract-text', {
+      data: { fileBase64: Buffer.from('data').toString('base64'), fileType: 'exe' }
+    });
+    expect(malformed.status()).toBe(400);
+    expect((await malformed.json()).error).toBe('INVALID_BASE64');
+    expect(mismatchedPdf.status()).toBe(415);
+    expect((await mismatchedPdf.json()).error).toBe('PDF_SIGNATURE_MISMATCH');
+    expect(unsupported.status()).toBe(415);
+    expect((await unsupported.json()).error).toBe('UNSUPPORTED_DOCUMENT_TYPE');
+  });
+
   test('required request fields are validated', async ({ request }) => {
     const citation = await request.post('/api/resolve-citation', { data: {} });
     const analysis = await request.post('/api/analyze', { data: {} });

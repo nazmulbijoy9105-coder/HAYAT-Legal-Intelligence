@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   Scale, Search, Info, CheckCircle2, AlertCircle, ArrowRight, 
@@ -30,6 +30,7 @@ export default function App() {
   const [isDecomposing, setIsDecomposing] = useState<boolean>(false);
   const [decompositionStep, setDecompositionStep] = useState<string>('');
   const [customCases, setCustomCases] = useState<DecomposedCase[]>([]);
+  const intakeRevision = useRef(0);
   const [showIntakeDrawer, setShowIntakeDrawer] = useState<boolean>(false);
 
   // Big PDF Full Text Extractor and File Converter states
@@ -312,84 +313,86 @@ export default function App() {
   };
 
   const handleTriggerDecomposition = async () => {
-    if (!customText.trim() && !customPdfBase64) return;
+    const submittedText = customText;
+    const submittedPdfBase64 = customPdfBase64;
+    const submittedFileName = customFileName;
+    if (!submittedText.trim() && !submittedPdfBase64) return;
 
+    const requestRevision = ++intakeRevision.current;
     setIsDecomposing(true);
     setDecompositionError(null);
-    setDecompositionStep('Decomposing raw document into atomic elements...');
-    
-    try {
-      // Step through micro-phases
-      await new Promise(resolve => setTimeout(resolve, 800));
-      setDecompositionStep('Extracting Procedural History and Jurisdictional timelines...');
-      await new Promise(resolve => setTimeout(resolve, 1000));
-      setDecompositionStep('Decomposing case text into machine-readable Atomic Facts...');
-      await new Promise(resolve => setTimeout(resolve, 900));
-      setDecompositionStep('Synthesizing structured Issues and matching direct answers (Yes/No)...');
-      await new Promise(resolve => setTimeout(resolve, 800));
-      setDecompositionStep('Identifying and indexing cited Statutes, Sections & Roles...');
-      await new Promise(resolve => setTimeout(resolve, 900));
-      setDecompositionStep('Crystallizing core Legal Principles and Ratio Decidendi...');
-      await new Promise(resolve => setTimeout(resolve, 700));
-      setDecompositionStep('Formulating chronological court Directions and compiling Paragraph Index...');
+    setDecompositionStep('Submitting one document for candidate extraction...');
 
-      // Let's call the server's analysis endpoint if available, otherwise build our pristine custom decomposition object
+    try {
       const res = await fetch('/api/analyze-document', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
-          text: customPdfBase64 ? undefined : customText, 
-          pdfBase64: customPdfBase64 || undefined,
-          fileName: customFileName || 'manual_upload.txt' 
+        body: JSON.stringify({
+          text: submittedPdfBase64 ? undefined : submittedText,
+          pdfBase64: submittedPdfBase64 || undefined,
+          fileName: submittedFileName || 'manual_upload.txt'
         })
       });
 
+      if (requestRevision !== intakeRevision.current) return;
       if (!res.ok) {
         const failure = await res.json().catch(() => ({}));
         throw new Error(failure.message || failure.error || 'Document analysis is unavailable. No case record was created.');
       }
 
       const candidate = await res.json();
-      // Do not convert unverified model output into an apparently authentic case record.
-      // This UI path remains review-only until source-backed field provenance is implemented.
+      if (requestRevision !== intakeRevision.current) return;
       setDecompositionError(
         candidate.resultStatus === 'AI_EXTRACTION_CANDIDATE_NOT_AUTHENTICATED'
           ? 'An AI extraction candidate was produced, but it is not an authenticated judgment or verified case record. It has not been added to the case database. A lawyer must compare every field with the primary document and confirm its source.'
           : 'The document did not produce an authenticated, source-verified case record. Nothing was added to the case database.'
       );
-      return;
     } catch (e: any) {
+      if (requestRevision !== intakeRevision.current) return;
       console.error(e);
-      setDecompositionError(e?.message || 'The AI-powered parser encountered an issue analyzing your document. Please verify the content format and try again.');
+      setDecompositionError(e?.message || 'Document analysis is unavailable. No case record was created.');
     } finally {
-      setIsDecomposing(false);
-      setDecompositionStep('');
+      if (requestRevision === intakeRevision.current) {
+        setIsDecomposing(false);
+        setDecompositionStep('');
+      }
     }
   };
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      const file = e.target.files[0];
-      setCustomFileName(file.name);
-      setCustomPdfBase64(null);
-      setDecompositionError(null);
-      
-      const reader = new FileReader();
-      if (file.name.toLowerCase().endsWith('.pdf') || file.type === 'application/pdf') {
-        reader.onload = () => {
-          if (reader.result) {
-            const base64String = (reader.result as string).split(',')[1];
-            setCustomPdfBase64(base64String);
-            setCustomText(`[PDF uploaded: ${file.name}]`);
-          }
-        };
-        reader.readAsDataURL(file);
-      } else {
-        reader.onload = () => {
-          setCustomText(reader.result as string);
-        };
-        reader.readAsText(file);
-      }
+    const file = e.target.files?.[0];
+    if (!file) return;
+    intakeRevision.current += 1;
+    setIsDecomposing(false);
+    setDecompositionStep('');
+    setCustomPdfBase64(null);
+    setCustomText('');
+    if (file.size > 7 * 1024 * 1024) {
+      setCustomFileName(null);
+      setDecompositionError('File exceeds the 7 MiB upload limit. Larger documents require a dedicated streaming upload service, which is not implemented yet.');
+      e.target.value = '';
+      return;
+    }
+    setCustomFileName(file.name);
+    setDecompositionError(null);
+    const uploadRevision = intakeRevision.current;
+    const reader = new FileReader();
+    if (file.name.toLowerCase().endsWith('.pdf') || file.type === 'application/pdf') {
+      reader.onload = () => {
+        if (uploadRevision !== intakeRevision.current) return;
+        if (reader.result) {
+          const base64String = (reader.result as string).split(',')[1];
+          setCustomPdfBase64(base64String);
+          setCustomText(`[PDF uploaded: ${file.name}]`);
+        }
+      };
+      reader.readAsDataURL(file);
+    } else {
+      reader.onload = () => {
+        if (uploadRevision !== intakeRevision.current) return;
+        setCustomText(reader.result as string);
+      };
+      reader.readAsText(file);
     }
   };
 
@@ -1663,8 +1666,13 @@ export default function App() {
                       placeholder="Paste complete judgments, citations, or case summaries here..."
                       value={customText}
                       onChange={(e) => {
+                        intakeRevision.current += 1;
+                        setIsDecomposing(false);
+                        setDecompositionStep('');
+                        setDecompositionError(null);
                         setCustomText(e.target.value);
-                        setCustomPdfBase64(null); // Clear PDF if they manually paste or edit
+                        setCustomPdfBase64(null);
+                        setCustomFileName(null);
                       }}
                       rows={12}
                       className="bg-slate-900/40 border border-white/5 rounded-xl p-3.5 text-xs text-slate-300 focus:outline-none focus:border-emerald-500/20 transition-all font-light resize-none"

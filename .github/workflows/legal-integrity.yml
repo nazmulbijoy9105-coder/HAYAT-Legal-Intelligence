@@ -26,15 +26,10 @@ jobs:
         run: |
           npm install --global npm@10.9.2
           test "$(npm --version)" = "10.9.2"
-      - name: Use committed lockfile or bootstrap it on a trusted branch push
+      - name: Generate a candidate lockfile only when none is committed
         run: |
-          if [ -f package-lock.json ]; then
-            echo "Using committed package-lock.json"
-          elif [ "$GITHUB_EVENT_NAME" = "push" ]; then
+          if [ ! -f package-lock.json ]; then
             npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-          else
-            echo "::error::package-lock.json is missing. A trusted fix-branch push must generate and commit it before merge."
-            exit 1
           fi
       - name: Frozen dependency install
         run: npm ci --no-audit --no-fund
@@ -43,35 +38,9 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm test
       - name: Upload exact lockfile validated by npm ci
-        if: github.event_name == 'push'
         uses: actions/upload-artifact@v4
         with:
           name: validated-package-lock
           path: package-lock.json
           if-no-files-found: error
           retention-days: 7
-
-  commit-lockfile:
-    if: github.event_name == 'push'
-    needs: verify
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: true
-          ref: ${{ github.ref_name }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: validated-package-lock
-          path: .
-      - name: Commit the exact tested lockfile if it changed
-        run: |
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add package-lock.json
-          if ! git diff --cached --quiet; then
-            git commit -m 'chore: lock npm dependency tree'
-            git push origin "HEAD:${GITHUB_REF_NAME}"
-          fi

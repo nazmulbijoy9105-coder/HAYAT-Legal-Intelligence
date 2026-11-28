@@ -105,7 +105,9 @@ app.post('/api/analyze', async (req, res) => {
       new Promise<any>((_, reject) => setTimeout(() => reject(new Error('AI request timeout')), 10000))
     ]);
     const parsed = parseModelObject(response.text);
-    if (!parsed || !Array.isArray(parsed.issues) || !Array.isArray(parsed.applicableRules) || !Array.isArray(parsed.citationsVerified)) {
+    const requiredTextFields = ['factsSummary', 'temporalAnalysis', 'exceptionAnalysis', 'applicationText', 'conclusionText', 'auditExplanation'];
+    const requiredArrayFields = ['issues', 'applicableRules', 'citationsVerified'];
+    if (!parsed || requiredTextFields.some((field) => typeof parsed[field] !== 'string') || requiredArrayFields.some((field) => !Array.isArray(parsed[field]))) {
       return res.status(502).json({ error: 'MODEL_OUTPUT_INVALID', resultStatus: 'NOT_PRODUCED', requiresHumanReview: true });
     }
     parsed.applicableRules = parsed.applicableRules.map((item: any) => isPlainObject(item)
@@ -215,9 +217,10 @@ app.post('/api/analyze-document', async (req, res) => {
     ]);
     const result = parseModelObject(response.text);
     if (!result) return res.status(502).json({ error: 'MODEL_OUTPUT_INVALID', resultStatus: 'NOT_PRODUCED', requiresHumanReview: true });
-    for (const field of ['judgesOrOfficers', 'actsCited', 'precedentsCited', 'highlights']) {
-      if (result[field] == null) result[field] = [];
-      if (!Array.isArray(result[field])) return res.status(502).json({ error: 'MODEL_OUTPUT_INVALID', resultStatus: 'NOT_PRODUCED', invalidField: field, requiresHumanReview: true });
+    const requiredTextFields = ['title', 'citation', 'date', 'courtOrAuthority', 'subject', 'summary'];
+    const requiredArrayFields = ['judgesOrOfficers', 'actsCited', 'precedentsCited', 'highlights'];
+    if (requiredTextFields.some((field) => !(typeof result[field] === 'string' || result[field] === null)) || requiredArrayFields.some((field) => !Array.isArray(result[field]))) {
+      return res.status(502).json({ error: 'MODEL_OUTPUT_INVALID', resultStatus: 'NOT_PRODUCED', requiresHumanReview: true });
     }
     result.resultStatus = 'AI_EXTRACTION_CANDIDATE_NOT_AUTHENTICATED';
     result.sourceVerification = 'NOT_PERFORMED';

@@ -525,6 +525,7 @@ export default function App() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -10 }}
               className="bg-[#090f1e] border border-white/5 rounded-2xl p-5"
+              data-testid="legal-search-results"
             >
               <div className="flex items-center justify-between border-b border-white/5 pb-3 mb-4">
                 <div className="flex items-center gap-2">

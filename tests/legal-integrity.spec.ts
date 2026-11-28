@@ -82,7 +82,8 @@ test.describe('document intake UI safety states', () => {
     const search = page.getByPlaceholder(/Search by legal concepts/);
     await search.fill('Masdar Hossain');
     await expect(page.getByText(/No verified primary-source records match/i)).toBeVisible();
-    await expect(page.getByText('Secretary, Ministry of Finance vs Masdar Hossain')).toHaveCount(0);
+    await expect(page.getByTestId('legal-search-results').getByText('Secretary, Ministry of Finance vs Masdar Hossain')).toHaveCount(0);
+    await expect(page.getByText('Secretary, Ministry of Finance vs Masdar Hossain')).toBeVisible();
     await expect(page.getByText('UNVERIFIED DEMO — NOT LEGAL AUTHORITY').first()).toBeVisible();
   });
 

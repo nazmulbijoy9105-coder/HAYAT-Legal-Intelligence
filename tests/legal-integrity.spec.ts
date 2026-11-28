@@ -67,7 +67,7 @@ test.describe('legal-integrity API contract', () => {
   });
 
   test('raw text extraction records a hash but never authenticates the document', async ({ request }) => {
-    const source = 'Section 1 — illustrative text\\n\\nSecond paragraph.';
+    const source = 'Section 1 — illustrative text\n\nSecond paragraph.';
     const response = await request.post('/api/extract-text', {
       data: { fileBase64: Buffer.from(source, 'utf8').toString('base64'), fileName: '../unsafe-name.txt', fileType: 'txt' }
     });

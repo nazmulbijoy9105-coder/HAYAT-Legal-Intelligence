@@ -4,6 +4,7 @@
  */
 
 import express from 'express';
+import { createHash } from 'node:crypto';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { createServer as createViteServer } from 'vite';
@@ -76,67 +77,80 @@ app.post('/api/analyze', (req, res) => {
   });
 });
 
-// 3.4 Deep PDF & DOCX Document Extraction Route
-// 3.4 Deep PDF & DOCX Document Extraction Route
+// Raw document extraction only. This endpoint does not authenticate a document,
+// validate a judgment, or establish that extracted text is complete or accurate.
 app.post('/api/extract-text', async (req, res) => {
   const { fileBase64, fileName, fileType } = req.body;
-  if (!fileBase64) {
-    return res.status(400).json({ error: 'fileBase64 is required.' });
+  if (typeof fileBase64 !== 'string' || !fileBase64.trim()) {
+    return res.status(400).json({ error: 'FILE_BASE64_REQUIRED' });
+  }
+  if (!['pdf', 'docx', 'txt'].includes(fileType)) {
+    return res.status(415).json({ error: 'UNSUPPORTED_DOCUMENT_TYPE', allowedTypes: ['pdf', 'docx', 'txt'] });
+  }
+  if (fileBase64.length > 9800000 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(fileBase64)) {
+    return res.status(fileBase64.length > 9800000 ? 413 : 400).json({
+      error: fileBase64.length > 9800000 ? 'DOCUMENT_TOO_LARGE' : 'INVALID_BASE64'
+    });
   }
 
   const buffer = Buffer.from(fileBase64, 'base64');
+  if (buffer.length === 0) return res.status(400).json({ error: 'EMPTY_DOCUMENT' });
+  if (buffer.length > 7 * 1024 * 1024) return res.status(413).json({ error: 'DOCUMENT_TOO_LARGE', maxBytes: 7340032 });
+
+  if (fileType === 'pdf' && buffer.subarray(0, 5).toString('ascii') !== '%PDF-') {
+    return res.status(415).json({ error: 'PDF_SIGNATURE_MISMATCH' });
+  }
+  if (fileType === 'docx' && !(buffer[0] === 0x50 && buffer[1] === 0x4b && buffer[2] === 0x03 && buffer[3] === 0x04)) {
+    return res.status(415).json({ error: 'DOCX_SIGNATURE_MISMATCH' });
+  }
+
+  const safeFileName = typeof fileName === 'string'
+    ? path.basename(fileName).replace(/[\\r\\n\\0]/g, '').slice(0, 180)
+    : 'unnamed_document';
+  const sha256 = createHash('sha256').update(buffer).digest('hex');
   let extractedText = '';
-  let metadata: any = {
-    fileName: fileName || 'unnamed_document',
+  const metadata: Record<string, any> = {
+    fileName: safeFileName,
     fileSize: `${(buffer.length / (1024 * 1024)).toFixed(2)} MB`,
+    sha256,
+    extractionStatus: 'RAW_TEXT_EXTRACTED_NOT_AUTHENTICATED',
+    sourceVerificationStatus: 'NOT_PERFORMED',
+    extractionMethod: fileType === 'pdf' ? 'PDF_PARSE' : fileType === 'docx' ? 'MAMMOTH_RAW_TEXT' : 'UTF8_TEXT',
     wordCount: 0,
     charCount: 0,
-    pageCount: 1,
+    pageCount: null,
     paragraphCount: 0,
-    extractedAt: new Date().toISOString()
+    extractedAt: new Date().toISOString(),
+    warnings: ['Extraction may omit, misread, or reorder content. It does not prove document authenticity, completeness, legal status, or source identity.']
   };
 
   try {
-    const isPdf = fileType === 'pdf' || (fileName && fileName.toLowerCase().endsWith('.pdf'));
-    const isDocx = fileType === 'docx' || (fileName && fileName.toLowerCase().endsWith('.docx'));
-
-    if (isPdf) {
+    if (fileType === 'pdf') {
       const data = await pdf(buffer);
       extractedText = data.text || '';
-      metadata.pageCount = data.numpages || 1;
-      if (data.info) {
-        metadata.info = data.info;
-      }
-    } else if (isDocx) {
+      metadata.pageCount = data.numpages || null;
+    } else if (fileType === 'docx') {
       const result = await mammoth.extractRawText({ buffer });
       extractedText = result.value || '';
-      // Estimate pages based on paragraph density
-      metadata.pageCount = Math.max(1, Math.ceil(extractedText.split('\n\n').length / 12));
-      if (result.messages && result.messages.length > 0) {
-        metadata.warnings = result.messages.map((m: any) => m.message);
-      }
+      metadata.pageCount = null;
+      if (result.messages?.length) metadata.warnings.push(...result.messages.map((m: any) => String(m.message)));
     } else {
-      extractedText = buffer.toString('utf-8');
-      metadata.pageCount = 1;
+      extractedText = new TextDecoder('utf-8', { fatal: true }).decode(buffer);
+      metadata.pageCount = null;
     }
 
-    // Compute metrics
     const cleanText = extractedText.trim();
-    const words = cleanText ? cleanText.split(/\s+/) : [];
-    metadata.wordCount = words.length;
+    metadata.wordCount = cleanText ? cleanText.split(/\\s+/).length : 0;
     metadata.charCount = extractedText.length;
-    metadata.paragraphCount = extractedText.split(/\n\s*\n/).filter(p => p.trim().length > 0).length;
+    metadata.paragraphCount = extractedText.split(/\\n\\s*\\n/).filter(p => p.trim().length > 0).length;
 
-    return res.json({
-      success: true,
-      text: extractedText,
-      metadata
-    });
+    return res.json({ success: true, resultStatus: 'RAW_TEXT_EXTRACTED_NOT_AUTHENTICATED', text: extractedText, metadata });
   } catch (err: any) {
     console.error('File text extraction failed:', err);
-    return res.status(500).json({ 
-      success: false, 
-      error: err.message || 'An error occurred during text extraction.' 
+    return res.status(422).json({
+      error: 'DOCUMENT_EXTRACTION_FAILED',
+      resultStatus: 'NOT_PRODUCED',
+      message: 'The file could not be safely decoded. No legal interpretation or authentication was performed.'
     });
   }
 });

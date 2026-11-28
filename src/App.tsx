@@ -531,7 +531,7 @@ export default function App() {
                 <div className="flex items-center gap-2">
                   <Cpu className="w-4 h-4 text-emerald-400" />
                   <h3 className="text-sm font-semibold text-white">
-                    Atomic Search Hits across {allCases.length} Decomposed Judgments
+                    Legal search unavailable — {allCases.length} unverified demo fixtures excluded
                   </h3>
                 </div>
                 <button 
@@ -1265,10 +1265,10 @@ export default function App() {
             <div className="bg-slate-950/40 border border-white/5 rounded-2xl p-5 flex flex-col gap-4">
               <div className="flex items-center justify-between border-b border-white/5 pb-3">
                 <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-emerald-400 animate-pulse" /> Automatically Generated AI Summary
+                  <Sparkles className="w-4 h-4 text-emerald-400 animate-pulse" /> Demo case summary — not source-verified
                 </h3>
-                <span className="bg-emerald-500/10 text-emerald-400 text-[9px] font-mono px-2 py-0.5 rounded border border-emerald-500/20 uppercase">
-                  UNVERIFIED DEMO SUMMARY
+                <span className="bg-amber-500/10 text-amber-300 text-[9px] font-mono px-2 py-0.5 rounded border border-amber-500/20 uppercase">
+                  NOT AUTHENTICATED · NOT COUNSEL-APPROVED
                 </span>
               </div>
 
@@ -1726,8 +1726,8 @@ export default function App() {
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 text-[10px] text-slate-500">
           <p>© 2026 HAYAT Legal Intelligence System. Modelled on Elite Judicial Repositories.</p>
           <div className="flex items-center gap-4">
-            <span>Bangladesh’s premier legal reasoning network.</span>
-            <span>Westlaw + SCC Online + DLR equivalent.</span>
+            <span>Staging research workspace — not an authoritative legal research service.</span>
+            <span>Demo fixtures only; no verified primary-source corpus is connected.</span>
           </div>
         </div>
       </footer>

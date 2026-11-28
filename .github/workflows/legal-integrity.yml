@@ -38,6 +38,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm test
       - name: Upload exact lockfile validated by npm ci
+        if: always() && hashFiles('package-lock.json') != ''
         uses: actions/upload-artifact@v4
         with:
           name: validated-package-lock

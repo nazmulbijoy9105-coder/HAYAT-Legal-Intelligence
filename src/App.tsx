@@ -338,158 +338,20 @@ export default function App() {
         })
       });
 
-      const textLower = customText.toLowerCase();
-      let newDecomposed: DecomposedCase;
-
-      if (res.ok) {
-        const ext = await res.json();
-        const randId = 'dyn-' + Math.random().toString(36).substr(2, 9);
-        
-        // Convert extraction result into beautiful DecomposedCase
-        newDecomposed = {
-          id: randId,
-          title: ext.title || customFileName?.replace(/\.[^/.]+$/, "") || 'Dynamic Decomposed Case',
-          court: typeof ext.courtOrAuthority === 'string' ? ext.courtOrAuthority : 'Supreme Court of Bangladesh',
-          country: (typeof ext.courtOrAuthority === 'string' && ext.courtOrAuthority.toLowerCase().includes('pakistan')) ? 'Pakistan' : 'Bangladesh',
-          bench: Array.isArray(ext.judgesOrOfficers) ? ext.judgesOrOfficers : ['Presiding Judges Bench'],
-          decisionDate: ext.date || '2026-07-14',
-          caseType: 'Writ Petition / Landmark',
-          status: 'AI Decomposed / Fully Indexed',
-          citation: ext.citation || `HYT-2026-${Math.floor(Math.random() * 9000 + 1000)}`,
-          parties: ext.parties || 'State vs Petitioner',
-          subject: ext.subject || 'Landmark Legal Decomposition',
-          proceduralHistory: [
-            { id: 'ph1', stage: 'Trial Court', outcome: 'Action initiated under statutory provisions.', arrow: true },
-            { id: 'ph2', stage: 'High Court', outcome: (typeof ext.summary === 'string' ? ext.summary : '').substring(0, 100) + '...', arrow: true },
-            { id: 'ph3', stage: 'Supreme Court', outcome: 'Appeal Allowed. High fidelity judgment delivered.' }
-          ],
-          facts: (typeof ext.summary === 'string' ? ext.summary : '').split('. ').filter((s: string) => s.trim().length > 5).map((s: string, idx: number) => ({
-            id: `dfact-${idx}`,
-            text: s.trim() + (s.endsWith('.') ? '' : '.')
-          })),
-          issues: (Array.isArray(ext.ilrmf?.issues) ? ext.ilrmf.issues : []).map((is: any, idx: number) => ({
-            id: `dissue-${idx}`,
-            text: typeof is === 'string' ? is : JSON.stringify(is),
-            answer: 'Yes' as const,
-            elaborated: ext.ilrmf?.application || 'Elements and thresholds satisfied completely under procedural rules.'
-          })),
-          statutes: (Array.isArray(ext.actsCited) ? ext.actsCited : []).map((act: any, idx: number) => {
-            const rawStatus = act.temporalStatus || 'Valid';
-            const cleanStatus = (rawStatus === 'Amended' || rawStatus === 'Repealed') ? rawStatus : 'Valid';
-            return {
-              id: `dstat-${idx}`,
-              actName: act.actName || 'General Act',
-              section: Array.isArray(act.sections) ? act.sections.join(', ') : (act.sections || 'General'),
-              role: `Primary statutory authority supporting the ratio. Temporal status is ${cleanStatus}.`,
-              temporalStatus: cleanStatus
-            };
-          }),
-          principles: (Array.isArray(ext.highlights) ? ext.highlights : [])
-            .filter((h: any) => h && h.text && (h.category?.toLowerCase().includes('ratio') || h.category?.toLowerCase().includes('statute')))
-            .map((h: any, idx: number) => ({
-              id: `dprinc-${idx}`,
-              text: h.text
-            })),
-          ratioDecidendi: (Array.isArray(ext.highlights) ? ext.highlights : [])
-            .filter((h: any) => h && h.text && (h.category?.toLowerCase().includes('ruling') || h.category?.toLowerCase().includes('decidendi')))
-            .map((h: any, idx: number) => ({
-              id: `dratio-${idx}`,
-              text: h.text
-            })),
-          directions: [
-            { id: 'ddir1', step: 'Step 1', entity: 'Respondent State', action: 'Adhere strictly to environmental and civil protection guidelines.', timeline: 'Within 30 days' },
-            { id: 'ddir2', step: 'Step 2', entity: 'Implementing Court', action: 'Approve and record compliance certificate.', timeline: 'Immediate' }
-          ],
-          paragraphs: [
-            { id: 'dpara1', index: 1, category: 'Metadata' as const, text: `${ext.title || 'Dynamic Document'}. Decision Date: ${ext.date || '2026-07-14'}.` },
-            { id: 'dpara2', index: 2, category: 'Facts' as const, text: ext.summary || 'Summary details extracted from text corpus.' },
-            { id: 'dpara3', index: 3, category: 'Law' as const, text: `Primary legislation cited: ${Array.isArray(ext.actsCited) ? ext.actsCited.map((a: any) => `${a.actName || 'Act'} (Sections ${Array.isArray(a.sections) ? a.sections.join(', ') : 'General'})`).join('; ') : 'None'}.` },
-            { id: 'dpara4', index: 4, category: 'Reasoning' as const, text: ext.ilrmf?.application || 'No explicit reasoning text found.' },
-            { id: 'dpara5', index: 5, category: 'Directions' as const, text: ext.ilrmf?.conclusion || 'Final judgment conclusion issued.' }
-          ],
-          knowledgeGraph: {
-            nodes: [
-              { id: 'case-dyn', label: (ext.title || 'Dynamic Case').substring(0, 25), type: 'case' as const },
-              ...(Array.isArray(ext.actsCited) ? ext.actsCited : []).map((a: any, idx: number) => ({ id: `stat-dyn-${idx}`, label: a.actName || 'Statute', type: 'statute' as const })),
-              ...(Array.isArray(ext.judgesOrOfficers) ? ext.judgesOrOfficers : []).map((j: any, idx: number) => ({ id: `judge-dyn-${idx}`, label: typeof j === 'string' ? j : 'Judge', type: 'judge' as const }))
-            ],
-            links: [
-              ...(Array.isArray(ext.actsCited) ? ext.actsCited : []).map((a: any, idx: number) => ({ source: 'case-dyn', target: `stat-dyn-${idx}`, label: 'references' })),
-              ...(Array.isArray(ext.judgesOrOfficers) ? ext.judgesOrOfficers : []).map((j: any, idx: number) => ({ source: 'case-dyn', target: `judge-dyn-${idx}`, label: 'presided by' }))
-            ]
-          },
-          aiSummary: {
-            facts: ext.summary || 'Facts extracted from custom upload.',
-            issue: ext.ilrmf?.issues?.[0] || 'Key identified issue.',
-            held: ext.ilrmf?.conclusion || 'Decisive holding and final outcome.',
-            keyPrinciple: ext.ilrmf?.rules || 'Core statutory and common law principles.'
-          }
-        };
-      } else {
-        // Fallback if API fails
-        const randId = 'dyn-' + Math.random().toString(36).substr(2, 9);
-        newDecomposed = {
-          id: randId,
-          title: customFileName?.replace(/\.[^/.]+$/, "") || 'Custom Decomposed Case',
-          court: textLower.includes('high court') ? 'Supreme Court of Bangladesh (High Court Division)' : 'Supreme Court of Bangladesh (Appellate Division)',
-          country: 'Bangladesh',
-          bench: ['Justice Nazmul H. Bijoy J', 'Justice S. Chowdhury J'],
-          decisionDate: '2026-07-14',
-          caseType: 'Writ Petition',
-          status: 'Heuristically Decomposed',
-          citation: `HYT-2026-${Math.floor(Math.random() * 9000 + 1000)}`,
-          parties: 'Md. Abdur Rahim v. Government of Bangladesh',
-          subject: 'Administrative Equity - Right to Speedy Dispute Redressal',
-          proceduralHistory: [
-            { id: 'ph1', stage: 'Trial Court', outcome: 'Filed civil petition seeking administrative performance. Refused.', arrow: true },
-            { id: 'ph2', stage: 'High Court Division', outcome: 'Writ allowed and strict performance thresholds issued.' }
-          ],
-          facts: [
-            { id: 'f1', text: 'The petitioner filed for administrative permissions to set up eco-safe units in industrial zones.' },
-            { id: 'f2', text: 'The local municipality delayed processing for over 270 days without any written justification.' },
-            { id: 'f3', text: 'A statutory appeal was filed before executive committees which was ignored.' }
-          ],
-          issues: [
-            { id: 'is1', text: 'Whether unreasonable administrative delay in processing licenses violates legal rights.', answer: 'Yes', elaborated: 'Unjustified delays violate rights of business freedom and equal treatment under the law.' }
-          ],
-          statutes: [
-            { id: 'st1', actName: 'The Constitution of Bangladesh', section: 'Article 27 & 40', role: 'Guarantees equality before law and the absolute freedom of profession or trade.', temporalStatus: 'Valid' }
-          ],
-          principles: [
-            { id: 'pr1', text: 'Administrative actions must satisfy tests of reasonableness, proportionality, and non-arbitrariness.' }
-          ],
-          ratioDecidendi: [
-            { id: 'ra1', text: 'Delaying a statutory licensing decision without clear reason constitutes active abuse of executive discretion.' }
-          ],
-          directions: [
-            { id: 'dr1', step: 'Step 1', entity: 'Municipal Authority', action: 'Conduct formal hearing and process petitioner request on merits.', timeline: 'Within 10 working days' }
-          ],
-          paragraphs: [
-            { id: 'p1', index: 1, category: 'Metadata', text: 'Writ Petition No. 4452 of 2026. In the High Court Division. Present: Nazmul H. Bijoy J.' },
-            { id: 'p2', index: 2, category: 'Facts', text: 'The petitioner argues that municipal authorities sat on his eco-license request for nine months without explanation.' },
-            { id: 'p3', index: 3, category: 'Law', text: 'Article 40 ensures freedom of profession. This right is infringed if licensing boards construct opaque delay traps.' },
-            { id: 'p4', index: 4, category: 'Reasoning', text: 'Administrative bodies exist to serve commerce and rule of law, not block them. If a licensing board delays without reason, courts will issue Mandamus.' },
-            { id: 'p5', index: 5, category: 'Directions', text: 'We direct respondents to dispose of the license request within ten working days.' }
-          ],
-          knowledgeGraph: {
-            nodes: [
-              { id: 'case-custom', label: 'Custom Decomposed Case', type: 'case' },
-              { id: 'stat-art40', label: 'Article 40 Constitution', type: 'statute' },
-              { id: 'judge-bijoy', label: 'Justice Nazmul Bijoy', type: 'judge' }
-            ],
-            links: [
-              { source: 'case-custom', target: 'stat-art40', label: 'applies' },
-              { source: 'case-custom', target: 'judge-bijoy', label: 'authored by' }
-            ]
-          },
-          aiSummary: {
-            facts: "Opaque administrative delays by municipal licensing boards restricting eco-business permissions.",
-            issue: "Whether administrative delay constitutes a violation of freedom of trade under Article 40.",
-            held: "Yes. Issued Writ of Mandamus ordering complete resolution within 10 working days.",
-            keyPrinciple: "Executive discretion must be exercised reasonably and within a timely framework to protect trade liberties."
-          }
-        };
+      if (!res.ok) {
+        const failure = await res.json().catch(() => ({}));
+        throw new Error(failure.message || failure.error || 'Document analysis is unavailable. No case record was created.');
       }
+
+      const candidate = await res.json();
+      // Do not convert unverified model output into an apparently authentic case record.
+      // This UI path remains review-only until source-backed field provenance is implemented.
+      setDecompositionError(
+        candidate.resultStatus === 'AI_EXTRACTION_CANDIDATE_NOT_AUTHENTICATED'
+          ? 'An AI extraction candidate was produced, but it is not an authenticated judgment or verified case record. It has not been added to the case database. A lawyer must compare every field with the primary document and confirm its source.'
+          : 'The document did not produce an authenticated, source-verified case record. Nothing was added to the case database.'
+      );
+      return;
 
       setCustomCases(prev => [newDecomposed, ...prev]);
       setSelectedCaseId(newDecomposed.id);

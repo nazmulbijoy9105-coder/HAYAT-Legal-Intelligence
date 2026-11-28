@@ -16,7 +16,7 @@ import { DECOMPOSED_DATABASE } from './data/decomposedDb';
 import { DecomposedCase } from './types';
 
 export default function App() {
-  const [selectedCaseId, setSelectedCaseId] = useState<string>('mst-nayab-2026');
+  const [selectedCaseId, setSelectedCaseId] = useState<string>('masdar-hossain-1999');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [activeTab, setActiveTab] = useState<'facts' | 'issues' | 'statutes' | 'principles' | 'ratio' | 'directions' | 'paragraphs' | 'graph'>('facts');
   const [showOnlyReasoningParagraphs, setShowOnlyReasoningParagraphs] = useState<boolean>(false);
@@ -214,7 +214,13 @@ export default function App() {
 
     const query = searchQuery.toLowerCase();
     
-    return allCases.map(c => {
+    const searchableCases = allCases.filter(c =>
+      c.sourceVerificationStatus === 'VERIFIED_PRIMARY_SOURCE' &&
+      c.sourceKind === 'OFFICIAL_PRIMARY_SOURCE' &&
+      Boolean(c.sourceUrl && c.sourceDocumentHash && c.verifiedAt && c.verifiedBy)
+    );
+
+    return searchableCases.map(c => {
       let score = 0;
       const matches: { type: string; count: number; items: string[] }[] = [];
 
@@ -454,6 +460,11 @@ export default function App() {
         </div>
       </header>
 
+      <section role="alert" aria-label="Legal source integrity warning" className="mx-auto mt-4 w-[calc(100%-2rem)] max-w-7xl rounded-xl border border-amber-500/40 bg-amber-950/30 px-4 py-3 text-sm text-amber-100">
+        <strong className="block font-bold tracking-wide">UNVERIFIED DEMONSTRATION CORPUS — NOT FOR LEGAL RELIANCE</strong>
+        <span className="mt-1 block text-amber-100/90">The included case records and summaries are seed fixtures, not authenticated judgments. They are excluded from legal search. No authoritative Bangladesh primary-source corpus or citation verification service is connected.</span>
+      </section>
+
       {/* Main Workspace Area */}
       <main className="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 z-10 flex flex-col gap-6">
         
@@ -530,7 +541,7 @@ export default function App() {
 
               {searchResults.length === 0 ? (
                 <div className="text-center py-6 text-slate-400 text-sm">
-                  No matching atomic objects found for "{searchQuery}"
+                  No verified primary-source records match "{searchQuery}". Seed/demo records are deliberately excluded from legal search.
                 </div>
               ) : (
                 <div className="flex flex-col gap-4">
@@ -632,7 +643,7 @@ export default function App() {
                   <Bookmark className="w-3.5 h-3.5 text-emerald-400" /> Case Blueprint
                 </h3>
                 <span className="text-[10px] font-mono bg-emerald-500/10 text-emerald-400 px-2 py-0.5 rounded border border-emerald-500/20 uppercase">
-                  {selectedCase.status}
+                  {selectedCase.sourceVerificationStatus === 'VERIFIED_PRIMARY_SOURCE' ? 'PRIMARY SOURCE VERIFIED' : 'UNVERIFIED SEED DATA'}
                 </span>
               </div>
 
@@ -1231,7 +1242,7 @@ export default function App() {
                             <span className="text-slate-400 font-mono text-[10px]">Statutes / Principles</span>
                           </div>
                           <p className="text-[10px] text-slate-500 leading-normal font-light mt-1 border-t border-white/5 pt-2">
-                            With 10,000 cases, HAYAT maps 1.2 million citation edges to answer reasoning paths instantaneously.
+                            Illustrative demo graph only. No verified citation network is currently connected.
                           </p>
                         </div>
 
@@ -1251,7 +1262,7 @@ export default function App() {
                   <Sparkles className="w-4 h-4 text-emerald-400 animate-pulse" /> Automatically Generated AI Summary
                 </h3>
                 <span className="bg-emerald-500/10 text-emerald-400 text-[9px] font-mono px-2 py-0.5 rounded border border-emerald-500/20 uppercase">
-                  Verbatim Validated
+                  UNVERIFIED DEMO SUMMARY
                 </span>
               </div>
 

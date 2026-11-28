@@ -5,7 +5,6 @@ on:
     branches: ['fix/**']
   pull_request:
     branches: [main]
-  workflow_dispatch:
 
 concurrency:
   group: legal-integrity-${{ github.ref }}
@@ -27,20 +26,24 @@ jobs:
         run: |
           npm install --global npm@10.9.2
           test "$(npm --version)" = "10.9.2"
-      - name: Generate lockfile on trusted branch runs
-        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-      - name: Require committed lockfile on pull requests
-        if: github.event_name == 'pull_request'
-        run: test -f package-lock.json
+      - name: Use committed lockfile or bootstrap it on a trusted branch push
+        run: |
+          if [ -f package-lock.json ]; then
+            echo "Using committed package-lock.json"
+          elif [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          else
+            echo "::error::package-lock.json is missing. A trusted fix-branch push must generate and commit it before merge."
+            exit 1
+          fi
       - name: Frozen dependency install
         run: npm ci --no-audit --no-fund
       - run: npm run lint
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm test
-      - name: Upload the exact lockfile that passed npm ci
-        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+      - name: Upload exact lockfile validated by npm ci
+        if: github.event_name == 'push'
         uses: actions/upload-artifact@v4
         with:
           name: validated-package-lock
@@ -49,7 +52,7 @@ jobs:
           retention-days: 7
 
   commit-lockfile:
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'push'
     needs: verify
     runs-on: ubuntu-latest
     permissions:
@@ -58,6 +61,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: true
+          ref: ${{ github.ref_name }}
       - uses: actions/download-artifact@v4
         with:
           name: validated-package-lock

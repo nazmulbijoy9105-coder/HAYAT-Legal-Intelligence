@@ -64,6 +64,12 @@ export interface DecomposedCase {
     nodes: { id: string; label: string; type: 'case' | 'statute' | 'section' | 'principle' | 'judge' | 'party' | 'paragraph' }[];
     links: { source: string; target: string; label: string }[];
   };
+  sourceVerificationStatus?: 'UNVERIFIED_SEED' | 'CANDIDATE_UNVERIFIED' | 'VERIFIED_PRIMARY_SOURCE';
+  sourceKind?: 'DEMO_FIXTURE' | 'USER_SUBMITTED' | 'OFFICIAL_PRIMARY_SOURCE';
+  sourceUrl?: string;
+  sourceDocumentHash?: string;
+  verifiedAt?: string;
+  verifiedBy?: string;
   originalPdfUrl?: string;
   aiSummary: {
     facts: string;

@@ -1,0 +1,105 @@
+import { test, expect } from '@playwright/test';
+
+test.describe('legal-integrity API contract', () => {
+  test('search fails closed until a verified primary-source corpus is connected', async ({ request }) => {
+    const response = await request.post('/api/search', { data: { query: 'Masdar Hossain' } });
+    expect(response.status()).toBe(503);
+    const body = await response.json();
+    expect(body.error).toBe('LEGAL_SEARCH_UNAVAILABLE');
+    expect(body.resultStatus).toBe('NOT_PRODUCED');
+    expect(body.corpusStatus).toBe('NO_VERIFIED_PRIMARY_SOURCE_CORPUS');
+    expect(body.requiresHumanReview).toBe(true);
+    expect(body.results).toBeUndefined();
+  });
+  test('citation resolver never treats an unverified citation as resolved', async ({ request }) => {
+    const response = await request.post('/api/resolve-citation', { data: { citation: '999 DLR (AD) 999' } });
+    expect(response.status()).toBe(200);
+    const body = await response.json();
+    expect(body.resolved).toBe(false);
+    expect(body.verificationStatus).toBe('UNVERIFIED');
+    expect(body.sourceStatus).toBe('NO_AUTHORITATIVE_SOURCE_CHECKED');
+    expect(body.requiresHumanReview).toBe(true);
+    expect(body.caseTitle).toBeUndefined();
+    expect(body.judges).toBeUndefined();
+    expect(body.summary).toBeUndefined();
+  });
+
+  test('analysis returns unavailable rather than a fallback conclusion without Gemini', async ({ request }) => {
+    const response = await request.post('/api/analyze', { data: { facts: 'A test fact pattern with no legal source attached.' } });
+    expect(response.status()).toBe(503);
+    const body = await response.json();
+    expect(body.error).toBe('LEGAL_ANALYSIS_UNAVAILABLE');
+    expect(body.resultStatus).toBe('NOT_PRODUCED');
+    expect(body.requiresHumanReview).toBe(true);
+    expect(body.conclusionText).toBeUndefined();
+    expect(body.citationsVerified).toBeUndefined();
+  });
+
+  test('document analysis returns unavailable without invented case metadata', async ({ request }) => {
+    const response = await request.post('/api/analyze-document', { data: { text: 'A sample judgment text.' } });
+    expect(response.status()).toBe(503);
+    const body = await response.json();
+    expect(body.error).toBe('DOCUMENT_ANALYSIS_UNAVAILABLE');
+    expect(body.resultStatus).toBe('NOT_PRODUCED');
+    expect(body.requiresHumanReview).toBe(true);
+    expect(body.title).toBeUndefined();
+    expect(body.citation).toBeUndefined();
+    expect(body.judges).toBeUndefined();
+    expect(body.holding).toBeUndefined();
+  });
+
+  test('simulated ingestion remains disabled', async ({ request }) => {
+    const response = await request.post('/api/ingest', { data: { fileName: 'fake.pdf' } });
+    expect(response.status()).toBe(501);
+    const body = await response.json();
+    expect(body.error).toBe('INGESTION_NOT_IMPLEMENTED');
+    expect(body.resultStatus).toBe('NOT_PRODUCED');
+  });
+
+  test('required request fields are validated', async ({ request }) => {
+    const citation = await request.post('/api/resolve-citation', { data: {} });
+    const analysis = await request.post('/api/analyze', { data: {} });
+    const document = await request.post('/api/analyze-document', { data: {} });
+    expect(citation.status()).toBe(400);
+    expect(analysis.status()).toBe(400);
+    expect(document.status()).toBe(400);
+  });
+});
+
+test.describe('document intake UI safety states', () => {
+  test('discloses unverified seed corpus and excludes it from legal search', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.getByRole('alert', { name: 'Legal source integrity warning' })).toContainText('UNVERIFIED DEMONSTRATION CORPUS');
+    await expect(page.getByText('UNVERIFIED SEED DATA').first()).toBeVisible();
+  });
+  test('shows unavailable state and does not display a case record', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Decompose Judgment' }).click();
+    await page.getByPlaceholder('Paste complete judgments, citations, or case summaries here...').fill('Test source text');
+    await page.getByRole('button', { name: 'Execute Decomposition' }).click();
+    await expect(page.getByText(/Document analysis unavailable/i)).toBeVisible();
+    await expect(page.getByText(/case record was created/i)).toHaveCount(0);
+  });
+
+  test('labels model extraction as unauthenticated and keeps it out of case database', async ({ page }) => {
+    await page.route('**/api/analyze-document', async route => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          resultStatus: 'AI_EXTRACTION_CANDIDATE_NOT_AUTHENTICATED',
+          title: 'Model-suggested title',
+          citation: '1 DLR 1',
+          requiresHumanReview: true
+        })
+      });
+    });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Decompose Judgment' }).click();
+    await page.getByPlaceholder('Paste complete judgments, citations, or case summaries here...').fill('Unverified source text');
+    await page.getByRole('button', { name: 'Execute Decomposition' }).click();
+    await expect(page.getByText(/not an authenticated judgment or verified case record/i)).toBeVisible();
+    await expect(page.getByText(/has not been added to the case database/i)).toBeVisible();
+    await expect(page.getByText('Model-suggested title')).toHaveCount(0);
+  });
+});

@@ -11,7 +11,7 @@ export default defineConfig({
   webServer: {
     command: 'npm run dev',
     url: 'http://127.0.0.1:4173',
-    env: { PORT: '4173', NODE_ENV: 'test', GEMINI_API_KEY: '' },
+    env: { PORT: '4173', NODE_ENV: 'test', GEMINI_API_KEY: 'test-only-key-must-not-enable-legal-output' },
     reuseExistingServer: !process.env.CI,
     timeout: 120000
   }

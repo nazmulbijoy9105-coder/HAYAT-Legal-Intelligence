@@ -342,6 +342,13 @@ export const DECOMPOSED_DATABASE: DecomposedCase[] = [
     ...paragraph,
     category: paragraph.category as DecomposedCase['paragraphs'][number]['category']
   })),
+  knowledgeGraph: {
+    ...record.knowledgeGraph,
+    nodes: record.knowledgeGraph.nodes.map((node) => ({
+      ...node,
+      type: node.type as DecomposedCase['knowledgeGraph']['nodes'][number]['type']
+    }))
+  },
   sourceVerificationStatus: 'UNVERIFIED_SEED' as const,
   sourceKind: 'DEMO_FIXTURE' as const
 }));

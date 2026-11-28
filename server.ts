@@ -24,35 +24,9 @@ const PORT = Number(process.env.PORT || 3000);
 
 app.use(express.json({ limit: '10mb' }));
 
-// Initialize Gemini Client
-let ai: GoogleGenAI | null = null;
-const apiKey = process.env.GEMINI_API_KEY;
-if (apiKey) {
-  ai = new GoogleGenAI({
-    apiKey: apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      }
-    }
-  });
-} else {
-  console.warn("WARNING: GEMINI_API_KEY is not defined. Legal analysis endpoints will report unavailable; no mock fallback is used.");
-}
-
-function isPlainObject(value: unknown): value is Record<string, any> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
-function parseModelObject(raw: string | undefined): Record<string, any> | null {
-  try {
-    const parsed: unknown = JSON.parse(raw || 'null');
-    return isPlainObject(parsed) ? parsed : null;
-  } catch {
-    return null;
-  }
-}
-
+// Legal reasoning and document interpretation are deliberately disabled until
+// authoritative source provenance, evidence-span validation, temporal law checks,
+// and human-review controls exist. A language model cannot satisfy those controls.
 // API Routes
 
 // 1. Hybrid Search Route
@@ -86,47 +60,21 @@ app.post('/api/resolve-citation', (req, res) => {
   });
 });
 
-// 3. ILRMF candidate analysis. Model output is not deterministic legal verification.
-app.post('/api/analyze', async (req, res) => {
+// Legal analysis is fail-closed. Do not emit model-generated legal conclusions,
+// rule applications, citations, or confidence scores without a verified source corpus
+// and a separately validated reasoning engine.
+app.post('/api/analyze', (req, res) => {
   const { facts } = req.body;
-  if (typeof facts !== 'string' || !facts.trim()) return res.status(400).json({ error: 'Case facts are required' });
-  if (!ai) return res.status(503).json({
-    error: 'LEGAL_ANALYSIS_UNAVAILABLE', resultStatus: 'NOT_PRODUCED',
-    message: 'AI analysis service unavailable; no fallback legal conclusion is generated.',
+  if (typeof facts !== 'string' || !facts.trim()) {
+    return res.status(400).json({ error: 'Case facts are required' });
+  }
+  return res.status(503).json({
+    error: 'LEGAL_ANALYSIS_UNAVAILABLE',
+    resultStatus: 'NOT_PRODUCED',
+    reason: 'VERIFIED_SOURCE_CORPUS_AND_VALIDATED_REASONING_ENGINE_REQUIRED',
+    message: 'Legal analysis is disabled. No AI-generated legal conclusion, applicable rule, citation, or confidence score is returned.',
     requiresHumanReview: true
   });
-  try {
-    const response = await Promise.race([
-      ai.models.generateContent({
-        model: 'gemini-3.5-flash',
-        contents: 'Analyze these user-supplied facts as a preliminary Bangladesh-law research candidate. Do not claim that statutes are current or citations verified. Return JSON with factsSummary, issues, applicableRules, temporalAnalysis, exceptionAnalysis, applicationText, conclusionText, citationsVerified, confidenceScore and auditExplanation. Clearly state unknowns and missing facts. Facts: ' + facts,
-        config: { responseMimeType: 'application/json' }
-      }),
-      new Promise<any>((_, reject) => setTimeout(() => reject(new Error('AI request timeout')), 10000))
-    ]);
-    const parsed = parseModelObject(response.text);
-    const requiredTextFields = ['factsSummary', 'temporalAnalysis', 'exceptionAnalysis', 'applicationText', 'conclusionText', 'auditExplanation'];
-    const requiredArrayFields = ['issues', 'applicableRules', 'citationsVerified'];
-    if (!parsed || requiredTextFields.some((field) => typeof parsed[field] !== 'string') || requiredArrayFields.some((field) => !Array.isArray(parsed[field]))) {
-      return res.status(502).json({ error: 'MODEL_OUTPUT_INVALID', resultStatus: 'NOT_PRODUCED', requiresHumanReview: true });
-    }
-    parsed.applicableRules = parsed.applicableRules.map((item: any) => isPlainObject(item)
-      ? { ...item, temporalStatus: 'NOT_VERIFIED' }
-      : { statement: String(item), temporalStatus: 'NOT_VERIFIED' });
-    parsed.citationsVerified = parsed.citationsVerified.map((item: any) => isPlainObject(item)
-      ? { ...item, verified: false, verificationStatus: 'UNVERIFIED' }
-      : { citation: String(item), verified: false, verificationStatus: 'UNVERIFIED' });
-    parsed.temporalAnalysis = 'NOT VERIFIED. No authoritative, date-effective legal source check was performed.';
-    parsed.confidenceScore = null;
-    parsed.confidenceInterpretation = 'MODEL_CONFIDENCE_IS_NOT_LEGAL_ACCURACY';
-    parsed.resultStatus = 'AI_CANDIDATE_NOT_LEGALLY_VERIFIED';
-    parsed.citationVerification = 'NOT_PERFORMED';
-    parsed.requiresHumanReview = true;
-    return res.json(parsed);
-  } catch (error: any) {
-    console.error('ILRMF candidate analysis failed:', error);
-    return res.status(503).json({ error: 'LEGAL_ANALYSIS_UNAVAILABLE', resultStatus: 'NOT_PRODUCED', message: 'Analysis failed; no fabricated fallback conclusion was produced.', requiresHumanReview: true });
-  }
 });
 
 // 3.4 Deep PDF & DOCX Document Extraction Route
@@ -194,50 +142,30 @@ app.post('/api/extract-text', async (req, res) => {
   }
 });
 
-// 3.5 Real-Time Legal AI Document Extractor & Analyzer Route
-app.post('/api/analyze-document', async (req, res) => {
-  const { text, pdfBase64, fileName } = req.body;
-  if ((!text || typeof text !== 'string' || !text.trim()) && (!pdfBase64 || typeof pdfBase64 !== 'string')) return res.status(400).json({ error: 'Either non-empty document text or PDF base64 is required.' });
-  if (typeof text === 'string' && text.trim() && typeof pdfBase64 === 'string' && pdfBase64.length > 0) {
-    return res.status(400).json({ error: 'MIXED_DOCUMENT_INPUTS_NOT_ALLOWED', message: 'Submit one document per request so source identity cannot be conflated.' });
+// Document interpretation is disabled until extracted statements can be tied to
+// deterministic page/line evidence spans and independently reviewed. Raw text
+// extraction remains available through /api/extract-text; it is not authentication.
+app.post('/api/analyze-document', (req, res) => {
+  const { text, pdfBase64 } = req.body;
+  if ((!text || typeof text !== 'string' || !text.trim()) && (!pdfBase64 || typeof pdfBase64 !== 'string')) {
+    return res.status(400).json({ error: 'Either non-empty document text or PDF base64 is required.' });
   }
-  if (typeof pdfBase64 === 'string' && pdfBase64.length > 9800000) return res.status(413).json({ error: 'DOCUMENT_TOO_LARGE', maxDecodedBytes: 7340032 });
-  if (!ai) return res.status(503).json({
-    error: 'DOCUMENT_ANALYSIS_UNAVAILABLE', resultStatus: 'NOT_PRODUCED',
-    message: 'Document analysis unavailable. No case identity, judicial metadata, holding or procedural history has been invented.',
+  if (typeof text === 'string' && text.trim() && typeof pdfBase64 === 'string' && pdfBase64.length > 0) {
+    return res.status(400).json({
+      error: 'MIXED_DOCUMENT_INPUTS_NOT_ALLOWED',
+      message: 'Submit one document per request so source identity cannot be conflated.'
+    });
+  }
+  if (typeof pdfBase64 === 'string' && pdfBase64.length > 9800000) {
+    return res.status(413).json({ error: 'DOCUMENT_TOO_LARGE', maxDecodedBytes: 7340032 });
+  }
+  return res.status(503).json({
+    error: 'DOCUMENT_ANALYSIS_UNAVAILABLE',
+    resultStatus: 'NOT_PRODUCED',
+    reason: 'EVIDENCE_SPAN_VALIDATION_NOT_IMPLEMENTED',
+    message: 'Document interpretation is disabled. Raw extraction does not authenticate a document, and no case identity, judicial metadata, holding, or procedural history is inferred.',
     requiresHumanReview: true
   });
-  try {
-    const contents: any[] = [];
-    if (pdfBase64) contents.push({ inlineData: { mimeType: 'application/pdf', data: pdfBase64 } });
-    contents.push({ text: 'Extract only what is actually present in this document. Use null or empty arrays for absent details. Separate verbatim/extracted text from inference. Do not invent case title, citation, court, date, judges, parties, holdings, statutes or procedural history. Return JSON with title, citation, date, courtOrAuthority, judgesOrOfficers, parties, subject, summary, actsCited, precedentsCited, ilrmf, highlights and confidenceScore. File: ' + (fileName || 'unnamed') + '\nDOCUMENT TEXT:\n' + (text || '') });
-    const response = await Promise.race([
-      ai.models.generateContent({ model: 'gemini-3.5-flash', contents, config: { responseMimeType: 'application/json' } }),
-      new Promise<any>((_, reject) => setTimeout(() => reject(new Error('AI request timeout')), 15000))
-    ]);
-    const result = parseModelObject(response.text);
-    if (!result) return res.status(502).json({ error: 'MODEL_OUTPUT_INVALID', resultStatus: 'NOT_PRODUCED', requiresHumanReview: true });
-    const requiredTextFields = ['title', 'citation', 'date', 'courtOrAuthority', 'subject', 'summary'];
-    const requiredArrayFields = ['judgesOrOfficers', 'actsCited', 'precedentsCited', 'highlights'];
-    if (requiredTextFields.some((field) => !(typeof result[field] === 'string' || result[field] === null)) || requiredArrayFields.some((field) => !Array.isArray(result[field]))) {
-      return res.status(502).json({ error: 'MODEL_OUTPUT_INVALID', resultStatus: 'NOT_PRODUCED', requiresHumanReview: true });
-    }
-    result.resultStatus = 'AI_EXTRACTION_CANDIDATE_NOT_AUTHENTICATED';
-    result.sourceVerification = 'NOT_PERFORMED';
-    result.requiresHumanReview = true;
-    result.precedentsCited = result.precedentsCited.map((item: any) => isPlainObject(item)
-      ? { ...item, verified: false, verificationStatus: 'UNVERIFIED' }
-      : { citation: String(item), verified: false, verificationStatus: 'UNVERIFIED' });
-    result.actsCited = result.actsCited.map((item: any) => isPlainObject(item)
-      ? { ...item, temporalStatus: 'NOT_VERIFIED' }
-      : { citation: String(item), temporalStatus: 'NOT_VERIFIED' });
-    result.confidenceScore = null;
-    result.confidenceInterpretation = 'MODEL_CONFIDENCE_IS_NOT_SOURCE_AUTHENTICITY';
-    return res.json(result);
-  } catch (error: any) {
-    console.error('Document candidate extraction failed:', error);
-    return res.status(503).json({ error: 'DOCUMENT_ANALYSIS_UNAVAILABLE', resultStatus: 'NOT_PRODUCED', message: 'Document analysis failed; no fallback case metadata or legal conclusions were generated.', requiresHumanReview: true });
-  }
 });
 
 // 4. Ingestion is disabled until genuine file processing and provenance controls exist.

@@ -77,6 +77,15 @@ test.describe('legal-integrity API contract', () => {
 });
 
 test.describe('document intake UI safety states', () => {
+  test('does not let client-side source metadata turn demo records into legal search results', async ({ page }) => {
+    await page.goto('/');
+    const search = page.getByPlaceholder(/Search by legal concepts/);
+    await search.fill('Masdar Hossain');
+    await expect(page.getByText(/No verified primary-source records match/i)).toBeVisible();
+    await expect(page.getByText('Secretary, Ministry of Finance vs Masdar Hossain')).toHaveCount(0);
+    await expect(page.getByText('UNVERIFIED DEMO — NOT LEGAL AUTHORITY').first()).toBeVisible();
+  });
+
   test('discloses unverified seed corpus and excludes it from legal search', async ({ page }) => {
     await page.goto('/');
     await expect(page.getByRole('alert', { name: 'Legal source integrity warning' })).toContainText('UNVERIFIED DEMONSTRATION CORPUS');

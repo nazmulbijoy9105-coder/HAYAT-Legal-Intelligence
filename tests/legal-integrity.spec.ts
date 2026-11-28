@@ -79,13 +79,13 @@ test.describe('document intake UI safety states', () => {
   });
   test('shows unavailable state and does not display a case record', async ({ page }) => {
     await page.goto('/');
-    const caseCardsBefore = await page.locator('button').filter({ hasText: /Mst\\. Nayab vs State|Secretary, Ministry of Finance vs Masdar Hossain|BLAST vs State|National River Protection Commission/ }).count();
+    const caseCardsBefore = await page.locator('button').filter({ hasText: /Mst\. Nayab vs State|Secretary, Ministry of Finance vs Masdar Hossain|BLAST vs State|National River Protection Commission/ }).count();
     await page.getByRole('button', { name: 'Decompose Judgment' }).click();
     await page.getByPlaceholder('Paste complete judgments, citations, or case summaries here...').fill('Test source text');
     await page.getByRole('button', { name: 'Execute Decomposition' }).click();
     await expect(page.getByText(/Document analysis unavailable/i)).toBeVisible();
     await expect(page.getByText(/case record was created/i)).toHaveCount(0);
-    const caseCardsAfter = await page.locator('button').filter({ hasText: /Mst\\. Nayab vs State|Secretary, Ministry of Finance vs Masdar Hossain|BLAST vs State|National River Protection Commission/ }).count();
+    const caseCardsAfter = await page.locator('button').filter({ hasText: /Mst\. Nayab vs State|Secretary, Ministry of Finance vs Masdar Hossain|BLAST vs State|National River Protection Commission/ }).count();
     expect(caseCardsAfter).toBe(caseCardsBefore);
   });
 
@@ -103,14 +103,14 @@ test.describe('document intake UI safety states', () => {
       });
     });
     await page.goto('/');
-    const caseCardsBefore = await page.locator('button').filter({ hasText: /Mst\\. Nayab vs State|Secretary, Ministry of Finance vs Masdar Hossain|BLAST vs State|National River Protection Commission/ }).count();
+    const caseCardsBefore = await page.locator('button').filter({ hasText: /Mst\. Nayab vs State|Secretary, Ministry of Finance vs Masdar Hossain|BLAST vs State|National River Protection Commission/ }).count();
     await page.getByRole('button', { name: 'Decompose Judgment' }).click();
     await page.getByPlaceholder('Paste complete judgments, citations, or case summaries here...').fill('Unverified source text');
     await page.getByRole('button', { name: 'Execute Decomposition' }).click();
     await expect(page.getByText(/not an authenticated judgment or verified case record/i)).toBeVisible();
     await expect(page.getByText(/has not been added to the case database/i)).toBeVisible();
     await expect(page.getByText('Model-suggested title')).toHaveCount(0);
-    const caseCardsAfter = await page.locator('button').filter({ hasText: /Mst\\. Nayab vs State|Secretary, Ministry of Finance vs Masdar Hossain|BLAST vs State|National River Protection Commission/ }).count();
+    const caseCardsAfter = await page.locator('button').filter({ hasText: /Mst\. Nayab vs State|Secretary, Ministry of Finance vs Masdar Hossain|BLAST vs State|National River Protection Commission/ }).count();
     expect(caseCardsAfter).toBe(caseCardsBefore);
   });
 });

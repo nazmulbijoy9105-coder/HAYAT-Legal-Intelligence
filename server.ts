@@ -13,7 +13,6 @@ import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const pdf = require('pdf-parse');
 const mammoth = require('mammoth');
-import { SEEDED_STATUTES, SEEDED_PRECEDENTS } from './src/data/legalDb.js';
 
 dotenv.config();
 
@@ -41,107 +40,23 @@ if (apiKey) {
   console.warn("WARNING: GEMINI_API_KEY is not defined. Legal analysis endpoints will report unavailable; no mock fallback is used.");
 }
 
-// Helper to calculate keyword matching score
-function calculateKeywordScore(text: string, query: string): number {
-  const queryWords = query.toLowerCase().split(/\s+/).filter(w => w.length > 2);
-  if (queryWords.length === 0) return 0;
-  
-  const textLower = text.toLowerCase();
-  let matches = 0;
-  
-  for (const word of queryWords) {
-    const regex = new RegExp('\\b' + word + '\\b', 'g');
-    const wordMatches = textLower.match(regex);
-    if (wordMatches) {
-      matches += wordMatches.length;
-    }
-  }
-  
-  return (matches / queryWords.length) * 10;
-}
-
 // API Routes
 
 // 1. Hybrid Search Route
-app.post('/api/search', async (req, res) => {
-  const { query, strategy = 'hybrid', weights = { keyword: 0.4, vector: 0.6 } } = req.body;
-  
-  if (!query || typeof query !== 'string') {
+// Search is deliberately unavailable until an authoritative, provenance-backed corpus is connected.
+app.post('/api/search', (req, res) => {
+  const { query } = req.body;
+  if (typeof query !== 'string' || !query.trim()) {
     return res.status(400).json({ error: 'Query string is required' });
   }
-
-  try {
-    let conceptExpansion = query;
-    let vectorMatches: Record<string, number> = {};
-
-    // 1. If Gemini is available, use it to expand semantic concepts and legal search terms with timeout
-    if (ai) {
-      try {
-        const expansionResponse = await Promise.race([
-          ai.models.generateContent({
-            model: 'gemini-3.5-flash',
-            contents: `You are the HAYAT Legal Search assistant. Translate the following user legal query into a series of optimal legal keywords, specific Bangladesh acts, section numbers, or legal concepts (e.g. "Section 302 of Penal Code", "Dowry Prohibition", "Masdar Hossain", "remand guidelines"). Format your response as a single line of expanded keywords.
-            Query: "${query}"`,
-            config: {
-              temperature: 0.2
-            }
-          }),
-          new Promise<any>((_, reject) => setTimeout(() => reject(new Error('Gemini API timeout')), 4000))
-        ]);
-        conceptExpansion = expansionResponse.text || query;
-      } catch (err) {
-        console.error("Gemini search expansion failed, falling back to original query:", err);
-      }
-    }
-
-    // 2. Perform mock vector search scoring using legal keywords and cosine-similarity mock mapping
-    const allDocs = [...SEEDED_STATUTES, ...SEEDED_PRECEDENTS];
-    
-    // We will simulate embeddings by computing a semantic affinity score via prompt or manual heuristics
-    const searchResults = allDocs.map(doc => {
-      const keywordScore = calculateKeywordScore(doc.title + ' ' + doc.subject + ' ' + doc.text + ' ' + doc.summary, query);
-      const expandedScore = calculateKeywordScore(doc.text + ' ' + doc.summary, conceptExpansion);
-      
-      // Simulate vector score based on semantic overlap
-      let vectorScore = Math.min(10, Math.max(0, (expandedScore * 0.7) + (keywordScore * 0.3)));
-      if (doc.text.toLowerCase().includes(query.toLowerCase()) || doc.title.toLowerCase().includes(query.toLowerCase())) {
-        vectorScore = Math.max(vectorScore, 8.5);
-      }
-      
-      let finalScore = 0;
-      if (strategy === 'keyword') {
-        finalScore = keywordScore;
-      } else if (strategy === 'vector') {
-        finalScore = vectorScore;
-      } else { // Hybrid
-        finalScore = (keywordScore * weights.keyword) + (vectorScore * weights.vector);
-      }
-
-      // Convert scores to 0-100 base
-      const finalScorePct = Math.round(Math.min(100, Math.max(0, finalScore * 10)));
-      const keywordScorePct = Math.round(Math.min(100, Math.max(0, keywordScore * 10)));
-      const vectorScorePct = Math.round(Math.min(100, Math.max(0, vectorScore * 10)));
-
-      return {
-        ...doc,
-        relevanceScore: finalScorePct,
-        keywordScore: keywordScorePct,
-        vectorScore: vectorScorePct
-      };
-    })
-    .filter(doc => doc.relevanceScore > 5) // filter out irrelevant docs
-    .sort((a, b) => b.relevanceScore - a.relevanceScore);
-
-    res.json({
-      results: searchResults,
-      conceptExpansion,
-      query,
-      strategy
-    });
-  } catch (error: any) {
-    console.error("Search API error:", error);
-    res.status(500).json({ error: error.message || 'Search execution failed' });
-  }
+  return res.status(503).json({
+    error: 'LEGAL_SEARCH_UNAVAILABLE',
+    resultStatus: 'NOT_PRODUCED',
+    corpusStatus: 'NO_VERIFIED_PRIMARY_SOURCE_CORPUS',
+    sourceVerificationStatus: 'NOT_CHECKED',
+    message: 'Seed fixtures and model-generated text are not searchable as legal authority. No verified primary-source corpus is connected.',
+    requiresHumanReview: true
+  });
 });
 
 // 2. Citation Resolver Route

@@ -40,6 +40,19 @@ if (apiKey) {
   console.warn("WARNING: GEMINI_API_KEY is not defined. Legal analysis endpoints will report unavailable; no mock fallback is used.");
 }
 
+function isPlainObject(value: unknown): value is Record<string, any> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function parseModelObject(raw: string | undefined): Record<string, any> | null {
+  try {
+    const parsed: unknown = JSON.parse(raw || 'null');
+    return isPlainObject(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 // API Routes
 
 // 1. Hybrid Search Route
@@ -49,6 +62,7 @@ app.post('/api/search', (req, res) => {
   if (typeof query !== 'string' || !query.trim()) {
     return res.status(400).json({ error: 'Query string is required' });
   }
+  if (query.length > 512) return res.status(413).json({ error: 'SEARCH_QUERY_TOO_LARGE', maxLength: 512 });
   return res.status(503).json({
     error: 'LEGAL_SEARCH_UNAVAILABLE',
     resultStatus: 'NOT_PRODUCED',
@@ -90,8 +104,19 @@ app.post('/api/analyze', async (req, res) => {
       }),
       new Promise<any>((_, reject) => setTimeout(() => reject(new Error('AI request timeout')), 10000))
     ]);
-    const parsed = JSON.parse(response.text || '{}');
-    if (Array.isArray(parsed.citationsVerified)) parsed.citationsVerified = parsed.citationsVerified.map((item: any) => ({ ...item, verified: false, verificationStatus: 'UNVERIFIED' }));
+    const parsed = parseModelObject(response.text);
+    if (!parsed || !Array.isArray(parsed.issues) || !Array.isArray(parsed.applicableRules) || !Array.isArray(parsed.citationsVerified)) {
+      return res.status(502).json({ error: 'MODEL_OUTPUT_INVALID', resultStatus: 'NOT_PRODUCED', requiresHumanReview: true });
+    }
+    parsed.applicableRules = parsed.applicableRules.map((item: any) => isPlainObject(item)
+      ? { ...item, temporalStatus: 'NOT_VERIFIED' }
+      : { statement: String(item), temporalStatus: 'NOT_VERIFIED' });
+    parsed.citationsVerified = parsed.citationsVerified.map((item: any) => isPlainObject(item)
+      ? { ...item, verified: false, verificationStatus: 'UNVERIFIED' }
+      : { citation: String(item), verified: false, verificationStatus: 'UNVERIFIED' });
+    parsed.temporalAnalysis = 'NOT VERIFIED. No authoritative, date-effective legal source check was performed.';
+    parsed.confidenceScore = null;
+    parsed.confidenceInterpretation = 'MODEL_CONFIDENCE_IS_NOT_LEGAL_ACCURACY';
     parsed.resultStatus = 'AI_CANDIDATE_NOT_LEGALLY_VERIFIED';
     parsed.citationVerification = 'NOT_PERFORMED';
     parsed.requiresHumanReview = true;
@@ -170,7 +195,11 @@ app.post('/api/extract-text', async (req, res) => {
 // 3.5 Real-Time Legal AI Document Extractor & Analyzer Route
 app.post('/api/analyze-document', async (req, res) => {
   const { text, pdfBase64, fileName } = req.body;
-  if (!text && !pdfBase64) return res.status(400).json({ error: 'Either document text or PDF base64 is required.' });
+  if ((!text || typeof text !== 'string' || !text.trim()) && (!pdfBase64 || typeof pdfBase64 !== 'string')) return res.status(400).json({ error: 'Either non-empty document text or PDF base64 is required.' });
+  if (typeof text === 'string' && text.trim() && typeof pdfBase64 === 'string' && pdfBase64.length > 0) {
+    return res.status(400).json({ error: 'MIXED_DOCUMENT_INPUTS_NOT_ALLOWED', message: 'Submit one document per request so source identity cannot be conflated.' });
+  }
+  if (typeof pdfBase64 === 'string' && pdfBase64.length > 9800000) return res.status(413).json({ error: 'DOCUMENT_TOO_LARGE', maxDecodedBytes: 7340032 });
   if (!ai) return res.status(503).json({
     error: 'DOCUMENT_ANALYSIS_UNAVAILABLE', resultStatus: 'NOT_PRODUCED',
     message: 'Document analysis unavailable. No case identity, judicial metadata, holding or procedural history has been invented.',
@@ -184,12 +213,23 @@ app.post('/api/analyze-document', async (req, res) => {
       ai.models.generateContent({ model: 'gemini-3.5-flash', contents, config: { responseMimeType: 'application/json' } }),
       new Promise<any>((_, reject) => setTimeout(() => reject(new Error('AI request timeout')), 15000))
     ]);
-    const result = JSON.parse(response.text || '{}');
+    const result = parseModelObject(response.text);
+    if (!result) return res.status(502).json({ error: 'MODEL_OUTPUT_INVALID', resultStatus: 'NOT_PRODUCED', requiresHumanReview: true });
+    for (const field of ['judgesOrOfficers', 'actsCited', 'precedentsCited', 'highlights']) {
+      if (result[field] == null) result[field] = [];
+      if (!Array.isArray(result[field])) return res.status(502).json({ error: 'MODEL_OUTPUT_INVALID', resultStatus: 'NOT_PRODUCED', invalidField: field, requiresHumanReview: true });
+    }
     result.resultStatus = 'AI_EXTRACTION_CANDIDATE_NOT_AUTHENTICATED';
     result.sourceVerification = 'NOT_PERFORMED';
     result.requiresHumanReview = true;
-    if (Array.isArray(result.precedentsCited)) result.precedentsCited = result.precedentsCited.map((item: any) => ({ ...item, verificationStatus: 'UNVERIFIED' }));
-    if (Array.isArray(result.actsCited)) result.actsCited = result.actsCited.map((item: any) => ({ ...item, temporalStatus: 'NOT_VERIFIED' }));
+    result.precedentsCited = result.precedentsCited.map((item: any) => isPlainObject(item)
+      ? { ...item, verified: false, verificationStatus: 'UNVERIFIED' }
+      : { citation: String(item), verified: false, verificationStatus: 'UNVERIFIED' });
+    result.actsCited = result.actsCited.map((item: any) => isPlainObject(item)
+      ? { ...item, temporalStatus: 'NOT_VERIFIED' }
+      : { citation: String(item), temporalStatus: 'NOT_VERIFIED' });
+    result.confidenceScore = null;
+    result.confidenceInterpretation = 'MODEL_CONFIDENCE_IS_NOT_SOURCE_AUTHENTICITY';
     return res.json(result);
   } catch (error: any) {
     console.error('Document candidate extraction failed:', error);
@@ -202,6 +242,14 @@ app.post('/api/ingest', (_req, res) => res.status(501).json({
   error: 'INGESTION_NOT_IMPLEMENTED', resultStatus: 'NOT_PRODUCED',
   message: 'The former endpoint returned simulated OCR, synthetic file hashes and fabricated scan metrics. It is disabled until real processing is implemented.'
 }));
+
+// Convert oversized JSON requests into a stable API response rather than an HTML error page.
+app.use((error: any, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+  if (error?.type === 'entity.too.large') {
+    return res.status(413).json({ error: 'REQUEST_BODY_TOO_LARGE', maxBytes: 10 * 1024 * 1024 });
+  }
+  return next(error);
+});
 
 // Serve Frontend
 // Serve Frontend

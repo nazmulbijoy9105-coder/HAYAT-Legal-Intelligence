@@ -105,7 +105,7 @@ app.post('/api/extract-text', async (req, res) => {
   }
 
   const safeFileName = typeof fileName === 'string'
-    ? path.basename(fileName).replace(/[\\r\\n\\0]/g, '').slice(0, 180)
+    ? path.basename(fileName).replace(/[\r\n\0]/g, '').slice(0, 180)
     : 'unnamed_document';
   const sha256 = createHash('sha256').update(buffer).digest('hex');
   let extractedText = '';
@@ -140,9 +140,9 @@ app.post('/api/extract-text', async (req, res) => {
     }
 
     const cleanText = extractedText.trim();
-    metadata.wordCount = cleanText ? cleanText.split(/\\s+/).length : 0;
+    metadata.wordCount = cleanText ? cleanText.split(/\s+/).length : 0;
     metadata.charCount = extractedText.length;
-    metadata.paragraphCount = extractedText.split(/\\n\\s*\\n/).filter(p => p.trim().length > 0).length;
+    metadata.paragraphCount = extractedText.split(/\n\s*\n/).filter(p => p.trim().length > 0).length;
 
     return res.json({ success: true, resultStatus: 'RAW_TEXT_EXTRACTED_NOT_AUTHENTICATED', text: extractedText, metadata });
   } catch (err: any) {

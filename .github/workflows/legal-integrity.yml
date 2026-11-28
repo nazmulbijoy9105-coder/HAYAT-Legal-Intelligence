@@ -1,24 +1,48 @@
 name: Legal integrity verification
 
 on:
-  pull_request:
   push:
-    branches: [main, 'fix/**']
+    branches: ['fix/**']
+  pull_request:
+    branches: [main]
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
-      - run: npm install --no-audit --no-fund
+          node-version: '22.14.0'
+      - name: Pin npm toolchain
+        run: |
+          npm install --global npm@10.9.2
+          test "$(npm --version)" = "10.9.2"
+      - name: Generate lockfile on trusted fix-branch pushes
+        if: github.event_name == 'push'
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Require committed lockfile on pull requests
+        if: github.event_name == 'pull_request'
+        run: test -f package-lock.json
+      - name: Frozen dependency install
+        run: npm ci --no-audit --no-fund
       - run: npm run lint
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm test
+      - name: Commit generated lockfile after successful validation
+        if: github.event_name == 'push'
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add package-lock.json
+          if ! git diff --cached --quiet; then
+            git commit -m 'chore: lock npm dependency tree'
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi

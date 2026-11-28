@@ -215,11 +215,10 @@ export default function App() {
 
     const query = searchQuery.toLowerCase();
     
-    const searchableCases = allCases.filter(c =>
-      c.sourceVerificationStatus === 'VERIFIED_PRIMARY_SOURCE' &&
-      c.sourceKind === 'OFFICIAL_PRIMARY_SOURCE' &&
-      Boolean(c.sourceUrl && c.sourceDocumentHash && c.verifiedAt && c.verifiedBy)
-    );
+    // Client-supplied metadata is not proof of authenticity. Until a server-side
+    // source registry verifies hashes and records counsel review, no client-side
+    // case object is eligible for legal-authority search.
+    const searchableCases: DecomposedCase[] = [];
 
     return searchableCases.map(c => {
       let score = 0;
@@ -605,7 +604,7 @@ export default function App() {
             {/* Case Registry Selector Panel */}
             <div className="bg-slate-950/40 border border-white/5 rounded-2xl p-4.5 flex flex-col gap-3.5">
               <h3 className="text-xs uppercase font-bold tracking-wider text-slate-400 flex items-center gap-2">
-                <Layers3 className="w-3.5 h-3.5 text-emerald-400" /> Active Judgment Registry
+                <Layers3 className="w-3.5 h-3.5 text-amber-400" /> Unverified Demo Case Fixtures
               </h3>
               
               <div className="flex flex-col gap-2">
@@ -631,6 +630,9 @@ export default function App() {
                     </div>
                     <span className="text-xs font-semibold text-slate-100 group-hover:text-white mt-1">
                       {c.title}
+                    </span>
+                    <span className="text-[9px] font-mono uppercase tracking-wider text-amber-300">
+                      UNVERIFIED DEMO — NOT LEGAL AUTHORITY
                     </span>
                   </button>
                 ))}

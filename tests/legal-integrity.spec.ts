@@ -1,6 +1,16 @@
 import { test, expect } from '@playwright/test';
 
 test.describe('legal-integrity API contract', () => {
+  test('search fails closed until a verified primary-source corpus is connected', async ({ request }) => {
+    const response = await request.post('/api/search', { data: { query: 'Masdar Hossain' } });
+    expect(response.status()).toBe(503);
+    const body = await response.json();
+    expect(body.error).toBe('LEGAL_SEARCH_UNAVAILABLE');
+    expect(body.resultStatus).toBe('NOT_PRODUCED');
+    expect(body.corpusStatus).toBe('NO_VERIFIED_PRIMARY_SOURCE_CORPUS');
+    expect(body.requiresHumanReview).toBe(true);
+    expect(body.results).toBeUndefined();
+  });
   test('citation resolver never treats an unverified citation as resolved', async ({ request }) => {
     const response = await request.post('/api/resolve-citation', { data: { citation: '999 DLR (AD) 999' } });
     expect(response.status()).toBe(200);
@@ -57,6 +67,11 @@ test.describe('legal-integrity API contract', () => {
 });
 
 test.describe('document intake UI safety states', () => {
+  test('discloses unverified seed corpus and excludes it from legal search', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.getByRole('alert', { name: 'Legal source integrity warning' })).toContainText('UNVERIFIED DEMONSTRATION CORPUS');
+    await expect(page.getByText('UNVERIFIED SEED DATA').first()).toBeVisible();
+  });
   test('shows unavailable state and does not display a case record', async ({ page }) => {
     await page.goto('/');
     await page.getByRole('button', { name: 'Decompose Judgment' }).click();

@@ -35,6 +35,9 @@ test.describe('legal-integrity API contract', () => {
     const body = await response.json();
     expect(body.error).toBe('LEGAL_ANALYSIS_UNAVAILABLE');
     expect(body.resultStatus).toBe('NOT_PRODUCED');
+    expect(body.reason).toBe('VERIFIED_SOURCE_CORPUS_AND_VALIDATED_REASONING_ENGINE_REQUIRED');
+    expect(body.conclusionText).toBeUndefined();
+    expect(body.applicableRules).toBeUndefined();
     expect(body.requiresHumanReview).toBe(true);
     expect(body.conclusionText).toBeUndefined();
     expect(body.citationsVerified).toBeUndefined();
@@ -46,6 +49,7 @@ test.describe('legal-integrity API contract', () => {
     const body = await response.json();
     expect(body.error).toBe('DOCUMENT_ANALYSIS_UNAVAILABLE');
     expect(body.resultStatus).toBe('NOT_PRODUCED');
+    expect(body.reason).toBe('EVIDENCE_SPAN_VALIDATION_NOT_IMPLEMENTED');
     expect(body.requiresHumanReview).toBe(true);
     expect(body.title).toBeUndefined();
     expect(body.citation).toBeUndefined();

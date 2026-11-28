@@ -330,6 +330,10 @@ export const DECOMPOSED_DATABASE: DecomposedCase[] = [
   }
 ].map((record) => ({
   ...record,
+  issues: record.issues.map((issue) => ({
+    ...issue,
+    answer: issue.answer as DecomposedCase['issues'][number]['answer']
+  })),
   sourceVerificationStatus: 'UNVERIFIED_SEED' as const,
   sourceKind: 'DEMO_FIXTURE' as const
 }));

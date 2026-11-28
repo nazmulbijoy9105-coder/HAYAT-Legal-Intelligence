@@ -328,4 +328,8 @@ export const DECOMPOSED_DATABASE: DecomposedCase[] = [
       keyPrinciple: "Watercourses have a fundamental legal right to flow and exist free from encroachment; violating river borders carries election bans and financial loan embargoes."
     }
   }
-];
+].map((record) => ({
+  ...record,
+  sourceVerificationStatus: 'UNVERIFIED_SEED' as const,
+  sourceKind: 'DEMO_FIXTURE' as const
+}));

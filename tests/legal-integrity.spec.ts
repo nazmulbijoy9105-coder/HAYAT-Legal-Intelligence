@@ -11,6 +11,11 @@ test.describe('legal-integrity API contract', () => {
     expect(body.requiresHumanReview).toBe(true);
     expect(body.results).toBeUndefined();
   });
+  test('search rejects oversized query strings before any corpus processing', async ({ request }) => {
+    const response = await request.post('/api/search', { data: { query: 'x'.repeat(513) } });
+    expect(response.status()).toBe(413);
+    expect((await response.json()).error).toBe('SEARCH_QUERY_TOO_LARGE');
+  });
   test('citation resolver never treats an unverified citation as resolved', async ({ request }) => {
     const response = await request.post('/api/resolve-citation', { data: { citation: '999 DLR (AD) 999' } });
     expect(response.status()).toBe(200);
@@ -87,6 +92,36 @@ test.describe('document intake UI safety states', () => {
     await expect(page.getByText(/case record was created/i)).toHaveCount(0);
     const caseCardsAfter = await page.locator('button').filter({ hasText: /Mst\. Nayab vs State|Secretary, Ministry of Finance vs Masdar Hossain|BLAST vs State|National River Protection Commission/ }).count();
     expect(caseCardsAfter).toBe(caseCardsBefore);
+  });
+
+  test('discards a late extraction response after the user changes the submitted document', async ({ page }) => {
+    await page.route('**/api/analyze-document', async route => {
+      await new Promise(resolve => setTimeout(resolve, 300));
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ resultStatus: 'AI_EXTRACTION_CANDIDATE_NOT_AUTHENTICATED', title: 'Stale candidate' })
+      });
+    });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Decompose Judgment' }).click();
+    const input = page.getByPlaceholder('Paste complete judgments, citations, or case summaries here...');
+    await input.fill('Original document');
+    await page.getByRole('button', { name: 'Execute Decomposition' }).click();
+    await input.fill('Replacement document');
+    await expect(page.getByText('Stale candidate')).toHaveCount(0);
+    await expect(page.getByText(/AI extraction candidate was produced/i)).toHaveCount(0);
+  });
+
+  test('rejects files larger than the documented upload limit before reading them', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Decompose Judgment' }).click();
+    await page.locator('input[type="file"]').setInputFiles({
+      name: 'oversized.pdf',
+      mimeType: 'application/pdf',
+      buffer: Buffer.alloc(7 * 1024 * 1024 + 1)
+    });
+    await expect(page.getByText(/File exceeds the 7 MiB upload limit/i)).toBeVisible();
   });
 
   test('labels model extraction as unauthenticated and keeps it out of case database', async ({ page }) => {

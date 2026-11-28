@@ -352,14 +352,6 @@ export default function App() {
           : 'The document did not produce an authenticated, source-verified case record. Nothing was added to the case database.'
       );
       return;
-
-      setCustomCases(prev => [newDecomposed, ...prev]);
-      setSelectedCaseId(newDecomposed.id);
-      setCustomText('');
-      setCustomPdfBase64(null);
-      setDecompositionError(null);
-      setCustomFileName(null);
-      setShowIntakeDrawer(false);
     } catch (e: any) {
       console.error(e);
       setDecompositionError(e?.message || 'The AI-powered parser encountered an issue analyzing your document. Please verify the content format and try again.');

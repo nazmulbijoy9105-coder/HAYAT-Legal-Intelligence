@@ -29,7 +29,7 @@ test.describe('legal-integrity API contract', () => {
     expect(body.summary).toBeUndefined();
   });
 
-  test('analysis returns unavailable rather than a fallback conclusion without Gemini', async ({ request }) => {
+  test('configured model key cannot enable unverified legal conclusions', async ({ request }) => {
     const response = await request.post('/api/analyze', { data: { facts: 'A test fact pattern with no legal source attached.' } });
     expect(response.status()).toBe(503);
     const body = await response.json();
@@ -39,7 +39,6 @@ test.describe('legal-integrity API contract', () => {
     expect(body.conclusionText).toBeUndefined();
     expect(body.applicableRules).toBeUndefined();
     expect(body.requiresHumanReview).toBe(true);
-    expect(body.conclusionText).toBeUndefined();
     expect(body.citationsVerified).toBeUndefined();
   });
 

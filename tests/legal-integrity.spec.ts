@@ -94,6 +94,9 @@ test.describe('document intake UI safety states', () => {
     await page.goto('/');
     await expect(page.getByRole('alert', { name: 'Legal source integrity warning' })).toContainText('UNVERIFIED DEMONSTRATION CORPUS');
     await expect(page.getByText('UNVERIFIED SEED DATA').first()).toBeVisible();
+    await expect(page.getByText('Demo case summary — not source-verified')).toBeVisible();
+    await expect(page.getByText('NOT AUTHENTICATED · NOT COUNSEL-APPROVED')).toBeVisible();
+    await expect(page.getByText('Westlaw + SCC Online + DLR equivalent.')).toHaveCount(0);
   });
   test('shows unavailable state and does not display a case record', async ({ page }) => {
     await page.goto('/');

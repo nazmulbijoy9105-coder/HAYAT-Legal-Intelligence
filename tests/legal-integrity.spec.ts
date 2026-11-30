@@ -136,7 +136,8 @@ test.describe('document intake UI safety states', () => {
     await page.getByRole('button', { name: 'Decompose Judgment' }).click();
     await page.getByPlaceholder('Paste complete judgments, citations, or case summaries here...').fill('Test source text');
     await page.getByRole('button', { name: 'Execute Decomposition' }).click();
-    await expect(page.getByText(/Document analysis unavailable/i)).toBeVisible();
+    await expect(page.getByText('Decomposition Error')).toBeVisible();
+    await expect(page.getByText(/Document interpretation is disabled/i)).toBeVisible();
     await expect(page.getByText(/case record was created/i)).toHaveCount(0);
     const caseCardsAfter = await page.locator('button').filter({ hasText: /Mst\. Nayab vs State|Secretary, Ministry of Finance vs Masdar Hossain|BLAST vs State|National River Protection Commission/ }).count();
     expect(caseCardsAfter).toBe(caseCardsBefore);

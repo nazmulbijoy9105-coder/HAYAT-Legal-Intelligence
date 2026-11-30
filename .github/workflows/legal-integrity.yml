@@ -49,7 +49,7 @@ jobs:
           retention-days: 7
 
   commit-lockfile:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/fix/')
     needs: verify
     runs-on: ubuntu-latest
     permissions:

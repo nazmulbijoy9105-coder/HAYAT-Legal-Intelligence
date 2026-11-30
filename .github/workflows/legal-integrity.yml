@@ -1,0 +1,73 @@
+name: Legal integrity verification
+
+on:
+  push:
+    branches: ['fix/**']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: legal-integrity-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.14.0'
+      - name: Pin npm toolchain
+        run: |
+          npm install --global npm@10.9.2
+          test "$(npm --version)" = "10.9.2"
+      - name: Generate a candidate lockfile only when none is committed
+        run: |
+          if [ ! -f package-lock.json ]; then
+            npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          fi
+      - name: Frozen dependency install
+        id: install
+        run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm test
+      - name: Upload exact lockfile validated by npm ci
+        if: always() && steps.install.outcome == 'success' && hashFiles('package-lock.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: validated-package-lock
+          path: package-lock.json
+          if-no-files-found: error
+          retention-days: 7
+
+  commit-lockfile:
+    if: github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/fix/')
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: validated-package-lock
+          path: .
+      - name: Commit the exact lockfile tested above
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add package-lock.json
+          if ! git diff --cached --quiet; then
+            git commit -m 'chore: commit validated npm lockfile'
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi

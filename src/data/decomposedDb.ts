@@ -328,4 +328,27 @@ export const DECOMPOSED_DATABASE: DecomposedCase[] = [
       keyPrinciple: "Watercourses have a fundamental legal right to flow and exist free from encroachment; violating river borders carries election bans and financial loan embargoes."
     }
   }
-];
+].map((record) => ({
+  ...record,
+  issues: record.issues.map((issue) => ({
+    ...issue,
+    answer: issue.answer as DecomposedCase['issues'][number]['answer']
+  })),
+  statutes: record.statutes.map((statute) => ({
+    ...statute,
+    temporalStatus: statute.temporalStatus as DecomposedCase['statutes'][number]['temporalStatus']
+  })),
+  paragraphs: record.paragraphs.map((paragraph) => ({
+    ...paragraph,
+    category: paragraph.category as DecomposedCase['paragraphs'][number]['category']
+  })),
+  knowledgeGraph: {
+    ...record.knowledgeGraph,
+    nodes: record.knowledgeGraph.nodes.map((node) => ({
+      ...node,
+      type: node.type as DecomposedCase['knowledgeGraph']['nodes'][number]['type']
+    }))
+  },
+  sourceVerificationStatus: 'UNVERIFIED_SEED' as const,
+  sourceKind: 'DEMO_FIXTURE' as const
+}));

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   Scale, Search, Info, CheckCircle2, AlertCircle, ArrowRight, 
@@ -16,7 +16,7 @@ import { DECOMPOSED_DATABASE } from './data/decomposedDb';
 import { DecomposedCase } from './types';
 
 export default function App() {
-  const [selectedCaseId, setSelectedCaseId] = useState<string>('mst-nayab-2026');
+  const [selectedCaseId, setSelectedCaseId] = useState<string>('masdar-hossain-1999');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [activeTab, setActiveTab] = useState<'facts' | 'issues' | 'statutes' | 'principles' | 'ratio' | 'directions' | 'paragraphs' | 'graph'>('facts');
   const [showOnlyReasoningParagraphs, setShowOnlyReasoningParagraphs] = useState<boolean>(false);
@@ -30,6 +30,7 @@ export default function App() {
   const [isDecomposing, setIsDecomposing] = useState<boolean>(false);
   const [decompositionStep, setDecompositionStep] = useState<string>('');
   const [customCases, setCustomCases] = useState<DecomposedCase[]>([]);
+  const intakeRevision = useRef(0);
   const [showIntakeDrawer, setShowIntakeDrawer] = useState<boolean>(false);
 
   // Big PDF Full Text Extractor and File Converter states
@@ -214,7 +215,12 @@ export default function App() {
 
     const query = searchQuery.toLowerCase();
     
-    return allCases.map(c => {
+    // Client-supplied metadata is not proof of authenticity. Until a server-side
+    // source registry verifies hashes and records counsel review, no client-side
+    // case object is eligible for legal-authority search.
+    const searchableCases: DecomposedCase[] = [];
+
+    return searchableCases.map(c => {
       let score = 0;
       const matches: { type: string; count: number; items: string[] }[] = [];
 
@@ -306,230 +312,86 @@ export default function App() {
   };
 
   const handleTriggerDecomposition = async () => {
-    if (!customText.trim() && !customPdfBase64) return;
+    const submittedText = customText;
+    const submittedPdfBase64 = customPdfBase64;
+    const submittedFileName = customFileName;
+    if (!submittedText.trim() && !submittedPdfBase64) return;
 
+    const requestRevision = ++intakeRevision.current;
     setIsDecomposing(true);
     setDecompositionError(null);
-    setDecompositionStep('Decomposing raw document into atomic elements...');
-    
-    try {
-      // Step through micro-phases
-      await new Promise(resolve => setTimeout(resolve, 800));
-      setDecompositionStep('Extracting Procedural History and Jurisdictional timelines...');
-      await new Promise(resolve => setTimeout(resolve, 1000));
-      setDecompositionStep('Decomposing case text into machine-readable Atomic Facts...');
-      await new Promise(resolve => setTimeout(resolve, 900));
-      setDecompositionStep('Synthesizing structured Issues and matching direct answers (Yes/No)...');
-      await new Promise(resolve => setTimeout(resolve, 800));
-      setDecompositionStep('Identifying and indexing cited Statutes, Sections & Roles...');
-      await new Promise(resolve => setTimeout(resolve, 900));
-      setDecompositionStep('Crystallizing core Legal Principles and Ratio Decidendi...');
-      await new Promise(resolve => setTimeout(resolve, 700));
-      setDecompositionStep('Formulating chronological court Directions and compiling Paragraph Index...');
+    setDecompositionStep('Submitting one document for candidate extraction...');
 
-      // Let's call the server's analysis endpoint if available, otherwise build our pristine custom decomposition object
+    try {
       const res = await fetch('/api/analyze-document', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
-          text: customPdfBase64 ? undefined : customText, 
-          pdfBase64: customPdfBase64 || undefined,
-          fileName: customFileName || 'manual_upload.txt' 
+        body: JSON.stringify({
+          text: submittedPdfBase64 ? undefined : submittedText,
+          pdfBase64: submittedPdfBase64 || undefined,
+          fileName: submittedFileName || 'manual_upload.txt'
         })
       });
 
-      const textLower = customText.toLowerCase();
-      let newDecomposed: DecomposedCase;
-
-      if (res.ok) {
-        const ext = await res.json();
-        const randId = 'dyn-' + Math.random().toString(36).substr(2, 9);
-        
-        // Convert extraction result into beautiful DecomposedCase
-        newDecomposed = {
-          id: randId,
-          title: ext.title || customFileName?.replace(/\.[^/.]+$/, "") || 'Dynamic Decomposed Case',
-          court: typeof ext.courtOrAuthority === 'string' ? ext.courtOrAuthority : 'Supreme Court of Bangladesh',
-          country: (typeof ext.courtOrAuthority === 'string' && ext.courtOrAuthority.toLowerCase().includes('pakistan')) ? 'Pakistan' : 'Bangladesh',
-          bench: Array.isArray(ext.judgesOrOfficers) ? ext.judgesOrOfficers : ['Presiding Judges Bench'],
-          decisionDate: ext.date || '2026-07-14',
-          caseType: 'Writ Petition / Landmark',
-          status: 'AI Decomposed / Fully Indexed',
-          citation: ext.citation || `HYT-2026-${Math.floor(Math.random() * 9000 + 1000)}`,
-          parties: ext.parties || 'State vs Petitioner',
-          subject: ext.subject || 'Landmark Legal Decomposition',
-          proceduralHistory: [
-            { id: 'ph1', stage: 'Trial Court', outcome: 'Action initiated under statutory provisions.', arrow: true },
-            { id: 'ph2', stage: 'High Court', outcome: (typeof ext.summary === 'string' ? ext.summary : '').substring(0, 100) + '...', arrow: true },
-            { id: 'ph3', stage: 'Supreme Court', outcome: 'Appeal Allowed. High fidelity judgment delivered.' }
-          ],
-          facts: (typeof ext.summary === 'string' ? ext.summary : '').split('. ').filter((s: string) => s.trim().length > 5).map((s: string, idx: number) => ({
-            id: `dfact-${idx}`,
-            text: s.trim() + (s.endsWith('.') ? '' : '.')
-          })),
-          issues: (Array.isArray(ext.ilrmf?.issues) ? ext.ilrmf.issues : []).map((is: any, idx: number) => ({
-            id: `dissue-${idx}`,
-            text: typeof is === 'string' ? is : JSON.stringify(is),
-            answer: 'Yes' as const,
-            elaborated: ext.ilrmf?.application || 'Elements and thresholds satisfied completely under procedural rules.'
-          })),
-          statutes: (Array.isArray(ext.actsCited) ? ext.actsCited : []).map((act: any, idx: number) => {
-            const rawStatus = act.temporalStatus || 'Valid';
-            const cleanStatus = (rawStatus === 'Amended' || rawStatus === 'Repealed') ? rawStatus : 'Valid';
-            return {
-              id: `dstat-${idx}`,
-              actName: act.actName || 'General Act',
-              section: Array.isArray(act.sections) ? act.sections.join(', ') : (act.sections || 'General'),
-              role: `Primary statutory authority supporting the ratio. Temporal status is ${cleanStatus}.`,
-              temporalStatus: cleanStatus
-            };
-          }),
-          principles: (Array.isArray(ext.highlights) ? ext.highlights : [])
-            .filter((h: any) => h && h.text && (h.category?.toLowerCase().includes('ratio') || h.category?.toLowerCase().includes('statute')))
-            .map((h: any, idx: number) => ({
-              id: `dprinc-${idx}`,
-              text: h.text
-            })),
-          ratioDecidendi: (Array.isArray(ext.highlights) ? ext.highlights : [])
-            .filter((h: any) => h && h.text && (h.category?.toLowerCase().includes('ruling') || h.category?.toLowerCase().includes('decidendi')))
-            .map((h: any, idx: number) => ({
-              id: `dratio-${idx}`,
-              text: h.text
-            })),
-          directions: [
-            { id: 'ddir1', step: 'Step 1', entity: 'Respondent State', action: 'Adhere strictly to environmental and civil protection guidelines.', timeline: 'Within 30 days' },
-            { id: 'ddir2', step: 'Step 2', entity: 'Implementing Court', action: 'Approve and record compliance certificate.', timeline: 'Immediate' }
-          ],
-          paragraphs: [
-            { id: 'dpara1', index: 1, category: 'Metadata' as const, text: `${ext.title || 'Dynamic Document'}. Decision Date: ${ext.date || '2026-07-14'}.` },
-            { id: 'dpara2', index: 2, category: 'Facts' as const, text: ext.summary || 'Summary details extracted from text corpus.' },
-            { id: 'dpara3', index: 3, category: 'Law' as const, text: `Primary legislation cited: ${Array.isArray(ext.actsCited) ? ext.actsCited.map((a: any) => `${a.actName || 'Act'} (Sections ${Array.isArray(a.sections) ? a.sections.join(', ') : 'General'})`).join('; ') : 'None'}.` },
-            { id: 'dpara4', index: 4, category: 'Reasoning' as const, text: ext.ilrmf?.application || 'No explicit reasoning text found.' },
-            { id: 'dpara5', index: 5, category: 'Directions' as const, text: ext.ilrmf?.conclusion || 'Final judgment conclusion issued.' }
-          ],
-          knowledgeGraph: {
-            nodes: [
-              { id: 'case-dyn', label: (ext.title || 'Dynamic Case').substring(0, 25), type: 'case' as const },
-              ...(Array.isArray(ext.actsCited) ? ext.actsCited : []).map((a: any, idx: number) => ({ id: `stat-dyn-${idx}`, label: a.actName || 'Statute', type: 'statute' as const })),
-              ...(Array.isArray(ext.judgesOrOfficers) ? ext.judgesOrOfficers : []).map((j: any, idx: number) => ({ id: `judge-dyn-${idx}`, label: typeof j === 'string' ? j : 'Judge', type: 'judge' as const }))
-            ],
-            links: [
-              ...(Array.isArray(ext.actsCited) ? ext.actsCited : []).map((a: any, idx: number) => ({ source: 'case-dyn', target: `stat-dyn-${idx}`, label: 'references' })),
-              ...(Array.isArray(ext.judgesOrOfficers) ? ext.judgesOrOfficers : []).map((j: any, idx: number) => ({ source: 'case-dyn', target: `judge-dyn-${idx}`, label: 'presided by' }))
-            ]
-          },
-          aiSummary: {
-            facts: ext.summary || 'Facts extracted from custom upload.',
-            issue: ext.ilrmf?.issues?.[0] || 'Key identified issue.',
-            held: ext.ilrmf?.conclusion || 'Decisive holding and final outcome.',
-            keyPrinciple: ext.ilrmf?.rules || 'Core statutory and common law principles.'
-          }
-        };
-      } else {
-        // Fallback if API fails
-        const randId = 'dyn-' + Math.random().toString(36).substr(2, 9);
-        newDecomposed = {
-          id: randId,
-          title: customFileName?.replace(/\.[^/.]+$/, "") || 'Custom Decomposed Case',
-          court: textLower.includes('high court') ? 'Supreme Court of Bangladesh (High Court Division)' : 'Supreme Court of Bangladesh (Appellate Division)',
-          country: 'Bangladesh',
-          bench: ['Justice Nazmul H. Bijoy J', 'Justice S. Chowdhury J'],
-          decisionDate: '2026-07-14',
-          caseType: 'Writ Petition',
-          status: 'Heuristically Decomposed',
-          citation: `HYT-2026-${Math.floor(Math.random() * 9000 + 1000)}`,
-          parties: 'Md. Abdur Rahim v. Government of Bangladesh',
-          subject: 'Administrative Equity - Right to Speedy Dispute Redressal',
-          proceduralHistory: [
-            { id: 'ph1', stage: 'Trial Court', outcome: 'Filed civil petition seeking administrative performance. Refused.', arrow: true },
-            { id: 'ph2', stage: 'High Court Division', outcome: 'Writ allowed and strict performance thresholds issued.' }
-          ],
-          facts: [
-            { id: 'f1', text: 'The petitioner filed for administrative permissions to set up eco-safe units in industrial zones.' },
-            { id: 'f2', text: 'The local municipality delayed processing for over 270 days without any written justification.' },
-            { id: 'f3', text: 'A statutory appeal was filed before executive committees which was ignored.' }
-          ],
-          issues: [
-            { id: 'is1', text: 'Whether unreasonable administrative delay in processing licenses violates legal rights.', answer: 'Yes', elaborated: 'Unjustified delays violate rights of business freedom and equal treatment under the law.' }
-          ],
-          statutes: [
-            { id: 'st1', actName: 'The Constitution of Bangladesh', section: 'Article 27 & 40', role: 'Guarantees equality before law and the absolute freedom of profession or trade.', temporalStatus: 'Valid' }
-          ],
-          principles: [
-            { id: 'pr1', text: 'Administrative actions must satisfy tests of reasonableness, proportionality, and non-arbitrariness.' }
-          ],
-          ratioDecidendi: [
-            { id: 'ra1', text: 'Delaying a statutory licensing decision without clear reason constitutes active abuse of executive discretion.' }
-          ],
-          directions: [
-            { id: 'dr1', step: 'Step 1', entity: 'Municipal Authority', action: 'Conduct formal hearing and process petitioner request on merits.', timeline: 'Within 10 working days' }
-          ],
-          paragraphs: [
-            { id: 'p1', index: 1, category: 'Metadata', text: 'Writ Petition No. 4452 of 2026. In the High Court Division. Present: Nazmul H. Bijoy J.' },
-            { id: 'p2', index: 2, category: 'Facts', text: 'The petitioner argues that municipal authorities sat on his eco-license request for nine months without explanation.' },
-            { id: 'p3', index: 3, category: 'Law', text: 'Article 40 ensures freedom of profession. This right is infringed if licensing boards construct opaque delay traps.' },
-            { id: 'p4', index: 4, category: 'Reasoning', text: 'Administrative bodies exist to serve commerce and rule of law, not block them. If a licensing board delays without reason, courts will issue Mandamus.' },
-            { id: 'p5', index: 5, category: 'Directions', text: 'We direct respondents to dispose of the license request within ten working days.' }
-          ],
-          knowledgeGraph: {
-            nodes: [
-              { id: 'case-custom', label: 'Custom Decomposed Case', type: 'case' },
-              { id: 'stat-art40', label: 'Article 40 Constitution', type: 'statute' },
-              { id: 'judge-bijoy', label: 'Justice Nazmul Bijoy', type: 'judge' }
-            ],
-            links: [
-              { source: 'case-custom', target: 'stat-art40', label: 'applies' },
-              { source: 'case-custom', target: 'judge-bijoy', label: 'authored by' }
-            ]
-          },
-          aiSummary: {
-            facts: "Opaque administrative delays by municipal licensing boards restricting eco-business permissions.",
-            issue: "Whether administrative delay constitutes a violation of freedom of trade under Article 40.",
-            held: "Yes. Issued Writ of Mandamus ordering complete resolution within 10 working days.",
-            keyPrinciple: "Executive discretion must be exercised reasonably and within a timely framework to protect trade liberties."
-          }
-        };
+      if (requestRevision !== intakeRevision.current) return;
+      if (!res.ok) {
+        const failure = await res.json().catch(() => ({}));
+        throw new Error(failure.message || failure.error || 'Document analysis is unavailable. No case record was created.');
       }
 
-      setCustomCases(prev => [newDecomposed, ...prev]);
-      setSelectedCaseId(newDecomposed.id);
-      setCustomText('');
-      setCustomPdfBase64(null);
-      setDecompositionError(null);
-      setCustomFileName(null);
-      setShowIntakeDrawer(false);
+      const candidate = await res.json();
+      if (requestRevision !== intakeRevision.current) return;
+      setDecompositionError(
+        candidate.resultStatus === 'AI_EXTRACTION_CANDIDATE_NOT_AUTHENTICATED'
+          ? 'An AI extraction candidate was produced, but it is not an authenticated judgment or verified case record. It has not been added to the case database. A lawyer must compare every field with the primary document and confirm its source.'
+          : 'The document did not produce an authenticated, source-verified case record. Nothing was added to the case database.'
+      );
     } catch (e: any) {
+      if (requestRevision !== intakeRevision.current) return;
       console.error(e);
-      setDecompositionError(e?.message || 'The AI-powered parser encountered an issue analyzing your document. Please verify the content format and try again.');
+      setDecompositionError(e?.message || 'Document analysis is unavailable. No case record was created.');
     } finally {
-      setIsDecomposing(false);
-      setDecompositionStep('');
+      if (requestRevision === intakeRevision.current) {
+        setIsDecomposing(false);
+        setDecompositionStep('');
+      }
     }
   };
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      const file = e.target.files[0];
-      setCustomFileName(file.name);
-      setCustomPdfBase64(null);
-      setDecompositionError(null);
-      
-      const reader = new FileReader();
-      if (file.name.toLowerCase().endsWith('.pdf') || file.type === 'application/pdf') {
-        reader.onload = () => {
-          if (reader.result) {
-            const base64String = (reader.result as string).split(',')[1];
-            setCustomPdfBase64(base64String);
-            setCustomText(`[PDF uploaded: ${file.name}]`);
-          }
-        };
-        reader.readAsDataURL(file);
-      } else {
-        reader.onload = () => {
-          setCustomText(reader.result as string);
-        };
-        reader.readAsText(file);
-      }
+    const file = e.target.files?.[0];
+    if (!file) return;
+    intakeRevision.current += 1;
+    setIsDecomposing(false);
+    setDecompositionStep('');
+    setCustomPdfBase64(null);
+    setCustomText('');
+    if (file.size > 7 * 1024 * 1024) {
+      setCustomFileName(null);
+      setDecompositionError('File exceeds the 7 MiB upload limit. Larger documents require a dedicated streaming upload service, which is not implemented yet.');
+      e.target.value = '';
+      return;
+    }
+    setCustomFileName(file.name);
+    setDecompositionError(null);
+    const uploadRevision = intakeRevision.current;
+    const reader = new FileReader();
+    if (file.name.toLowerCase().endsWith('.pdf') || file.type === 'application/pdf') {
+      reader.onload = () => {
+        if (uploadRevision !== intakeRevision.current) return;
+        if (reader.result) {
+          const base64String = (reader.result as string).split(',')[1];
+          setCustomPdfBase64(base64String);
+          setCustomText(`[PDF uploaded: ${file.name}]`);
+        }
+      };
+      reader.readAsDataURL(file);
+    } else {
+      reader.onload = () => {
+        if (uploadRevision !== intakeRevision.current) return;
+        setCustomText(reader.result as string);
+      };
+      reader.readAsText(file);
     }
   };
 
@@ -600,6 +462,11 @@ export default function App() {
         </div>
       </header>
 
+      <section role="alert" aria-label="Legal source integrity warning" className="mx-auto mt-4 w-[calc(100%-2rem)] max-w-7xl rounded-xl border border-amber-500/40 bg-amber-950/30 px-4 py-3 text-sm text-amber-100">
+        <strong className="block font-bold tracking-wide">UNVERIFIED DEMONSTRATION CORPUS — NOT FOR LEGAL RELIANCE</strong>
+        <span className="mt-1 block text-amber-100/90">The included case records and summaries are seed fixtures, not authenticated judgments. They are excluded from legal search. No authoritative Bangladesh primary-source corpus or citation verification service is connected.</span>
+      </section>
+
       {/* Main Workspace Area */}
       <main className="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 z-10 flex flex-col gap-6">
         
@@ -658,12 +525,13 @@ export default function App() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -10 }}
               className="bg-[#090f1e] border border-white/5 rounded-2xl p-5"
+              data-testid="legal-search-results"
             >
               <div className="flex items-center justify-between border-b border-white/5 pb-3 mb-4">
                 <div className="flex items-center gap-2">
                   <Cpu className="w-4 h-4 text-emerald-400" />
                   <h3 className="text-sm font-semibold text-white">
-                    Atomic Search Hits across {allCases.length} Decomposed Judgments
+                    Legal search unavailable — {allCases.length} unverified demo fixtures excluded
                   </h3>
                 </div>
                 <button 
@@ -676,7 +544,7 @@ export default function App() {
 
               {searchResults.length === 0 ? (
                 <div className="text-center py-6 text-slate-400 text-sm">
-                  No matching atomic objects found for "{searchQuery}"
+                  No verified primary-source records match "{searchQuery}". Seed/demo records are deliberately excluded from legal search.
                 </div>
               ) : (
                 <div className="flex flex-col gap-4">
@@ -737,7 +605,7 @@ export default function App() {
             {/* Case Registry Selector Panel */}
             <div className="bg-slate-950/40 border border-white/5 rounded-2xl p-4.5 flex flex-col gap-3.5">
               <h3 className="text-xs uppercase font-bold tracking-wider text-slate-400 flex items-center gap-2">
-                <Layers3 className="w-3.5 h-3.5 text-emerald-400" /> Active Judgment Registry
+                <Layers3 className="w-3.5 h-3.5 text-amber-400" /> Unverified Demo Case Fixtures
               </h3>
               
               <div className="flex flex-col gap-2">
@@ -764,6 +632,9 @@ export default function App() {
                     <span className="text-xs font-semibold text-slate-100 group-hover:text-white mt-1">
                       {c.title}
                     </span>
+                    <span className="text-[9px] font-mono uppercase tracking-wider text-amber-300">
+                      UNVERIFIED DEMO — NOT LEGAL AUTHORITY
+                    </span>
                   </button>
                 ))}
               </div>
@@ -778,7 +649,7 @@ export default function App() {
                   <Bookmark className="w-3.5 h-3.5 text-emerald-400" /> Case Blueprint
                 </h3>
                 <span className="text-[10px] font-mono bg-emerald-500/10 text-emerald-400 px-2 py-0.5 rounded border border-emerald-500/20 uppercase">
-                  {selectedCase.status}
+                  {selectedCase.sourceVerificationStatus === 'VERIFIED_PRIMARY_SOURCE' ? 'PRIMARY SOURCE VERIFIED' : 'UNVERIFIED SEED DATA'}
                 </span>
               </div>
 
@@ -1377,7 +1248,7 @@ export default function App() {
                             <span className="text-slate-400 font-mono text-[10px]">Statutes / Principles</span>
                           </div>
                           <p className="text-[10px] text-slate-500 leading-normal font-light mt-1 border-t border-white/5 pt-2">
-                            With 10,000 cases, HAYAT maps 1.2 million citation edges to answer reasoning paths instantaneously.
+                            Illustrative demo graph only. No verified citation network is currently connected.
                           </p>
                         </div>
 
@@ -1394,10 +1265,10 @@ export default function App() {
             <div className="bg-slate-950/40 border border-white/5 rounded-2xl p-5 flex flex-col gap-4">
               <div className="flex items-center justify-between border-b border-white/5 pb-3">
                 <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-emerald-400 animate-pulse" /> Automatically Generated AI Summary
+                  <Sparkles className="w-4 h-4 text-emerald-400 animate-pulse" /> Demo case summary — not source-verified
                 </h3>
-                <span className="bg-emerald-500/10 text-emerald-400 text-[9px] font-mono px-2 py-0.5 rounded border border-emerald-500/20 uppercase">
-                  Verbatim Validated
+                <span className="bg-amber-500/10 text-amber-300 text-[9px] font-mono px-2 py-0.5 rounded border border-amber-500/20 uppercase">
+                  NOT AUTHENTICATED · NOT COUNSEL-APPROVED
                 </span>
               </div>
 
@@ -1798,8 +1669,13 @@ export default function App() {
                       placeholder="Paste complete judgments, citations, or case summaries here..."
                       value={customText}
                       onChange={(e) => {
+                        intakeRevision.current += 1;
+                        setIsDecomposing(false);
+                        setDecompositionStep('');
+                        setDecompositionError(null);
                         setCustomText(e.target.value);
-                        setCustomPdfBase64(null); // Clear PDF if they manually paste or edit
+                        setCustomPdfBase64(null);
+                        setCustomFileName(null);
                       }}
                       rows={12}
                       className="bg-slate-900/40 border border-white/5 rounded-xl p-3.5 text-xs text-slate-300 focus:outline-none focus:border-emerald-500/20 transition-all font-light resize-none"
@@ -1850,8 +1726,8 @@ export default function App() {
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 text-[10px] text-slate-500">
           <p>© 2026 HAYAT Legal Intelligence System. Modelled on Elite Judicial Repositories.</p>
           <div className="flex items-center gap-4">
-            <span>Bangladesh’s premier legal reasoning network.</span>
-            <span>Westlaw + SCC Online + DLR equivalent.</span>
+            <span>Staging research workspace — not an authoritative legal research service.</span>
+            <span>Demo fixtures only; no verified primary-source corpus is connected.</span>
           </div>
         </div>
       </footer>
